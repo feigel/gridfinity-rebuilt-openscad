@@ -1,19 +1,12 @@
+include <gridfinity-rebuilt-utility.scad>
+
 // ===== INFORMATION ===== //
 /*
- IMPORTANT: rendering will be better in development builds and not the official release of OpenSCAD, but it makes rendering only take a couple seconds, even for comically large bins.
-
+ IMPORTANT: rendering will be better for analyzing the model if fast-csg is enabled. As of writing, this feature is only available in the development builds and not the official release of OpenSCAD, but it makes rendering only take a couple seconds, even for comically large bins. Enable it in Edit > Preferences > Features > fast-csg
 
 https://github.com/kennetek/gridfinity-rebuilt-openscad
 
 */
-
-include <src/core/standard.scad>
-use <src/core/gridfinity-rebuilt-utility.scad>
-use <src/core/base.scad>
-use <src/core/wall.scad>
-use <src/helpers/generic-helpers.scad>
-use <src/helpers/grid.scad>
-use <src/helpers/shapes.scad>
 
 // ===== PARAMETERS ===== //
 
@@ -22,7 +15,7 @@ $fa = 8;
 $fs = 0.25;
 
 /* [Bin or Base] */
-type = 1; // [0:bin, 1:base]
+type = 0; // [0:bin, 1:base]
 
 /* [Printer Settings] */
 // extrusion width (walls will be twice this size)
@@ -70,37 +63,27 @@ style_base = 0; // [0:all, 1:corners, 2:edges, 3:auto, 4:none]
 // tab angle
 a_tab = 40;
 
+
 // ===== IMPLEMENTATION ===== //
 
 color("tomato")
-if (type != 0) gridfinityBaseVase(2*nozzle, d_bottom); // Generate a single base
+if (type != 0) gridfinityBaseVase(); // Generate a single base
 else gridfinityVase(); // Generate the bin
 
 
 // ===== CONSTRUCTION ===== //
 
-//Deprecated Variables
-d_hole = 26;  // center-to-center distance between holes
-r_c1 = 0.8;  // lower base chamfer "radius"
-d_wall2 = BASE_TOP_RADIUS-r_c1-0.25*sqrt(2);
-module profile_wall(h){ _profile_wall(h); }
-//End Deprecated Variables
-
 d_bottom = layer*(max(bottom_layer,1));
 x_l = l_grid/2;
 
-dht = (gridz_define == 0) ? 7 * gridz
-    : (gridz_define == 1) ? gridz + BASE_HEIGHT
-    : gridz - (enable_lip ? 3.8 : 0);
-d_height = (enable_zsnap?((abs(dht)%7==0)?dht:dht+7-abs(dht)%7):dht)-BASE_HEIGHT;
-
-d_fo1 = 2*+BASE_TOP_RADIUS;
+dht = (gridz_define==0)?gridz*7 : (gridz_define==1)?h_bot+gridz+h_base : gridz-(enable_lip?3.8:0);
+d_height = (enable_zsnap?((abs(dht)%7==0)?dht:dht+7-abs(dht)%7):dht)-h_base;
 
 f2c = sqrt(2)*(sqrt(2)-1); // fillet to chamfer ratio
-me = ((gridx*l_grid-0.5)/n_divx)-nozzle*4-d_fo1-12.7-4;
-m = min(TAB_WIDTH_NOMINAL/1.8 + max(0,me), TAB_WIDTH_NOMINAL/1.25);
+me = ((gridx*l_grid-0.5)/n_divx)-nozzle*4-r_fo1-12.7-4;
+m = min(d_tabw/1.8 + max(0,me), d_tabw/1.25);
 d_ramp = f2c*(l_grid*((d_height-2)/7+1)/12-r_f2)+d_wall2;
-d_edge = ((gridx*l_grid-0.5)/n_divx-TAB_WIDTH_NOMINAL-d_fo1)/2;
+d_edge = ((gridx*l_grid-0.5)/n_divx-d_tabw-r_fo1)/2;
 n_st = gridz <= 3 ? 6 : d_edge < 2 && style_tab != 0 && style_tab != 6 ? 1 : style_tab == 1 && n_divx <= 1? 0 : style_tab;
 
 n_x = (n_st==0?1:n_divx);
@@ -125,7 +108,7 @@ module gridfinityVase() {
 
                 if (n_st != 6)
                 transform_style()
-                transform_vtab_base((n_st<2?gridx*l_grid/n_x-0.5-d_fo1:TAB_WIDTH_NOMINAL)-nozzle*4)
+                transform_vtab_base((n_st<2?gridx*l_grid/n_x-0.5-r_fo1:d_tabw)-nozzle*4)
                 block_tab_base(-nozzle*sqrt(2));
             }
 
@@ -136,35 +119,24 @@ module gridfinityVase() {
                 cube([gridx*l_grid,d_wall2,d_height-0.2],center=true);
             }
 
-            if (enable_funnel && gridz > 3) {
-                x_elements = n_st==0?n_divx>1?n_divx:gridx:1;
-                element_dimension = (gridx*l_grid-d_fo1)/x_elements;
-                pattern_grid([x_elements, 1], [element_dimension, element_dimension], true, true)
-                transform_funnel()
-                block_funnel_outside();
-            }
-
-            if (n_divx > 1) {
-                element_dimension = (gridx*l_grid-0.5)/n_divx;
-                pattern_grid([n_divx-1, 1], [element_dimension, element_dimension], true, true)
-                block_divider();
-            }
-
-            if (n_divx < 1) {
-                x_elements = n_st == 0 ? n_divx>1 ? n_divx-1 : gridx-1 : 1;
-                element_dimension = (gridx*l_grid-d_fo1)/(n_divx>1 ? n_divx : gridx);
-                pattern_grid([x_elements, 1], [element_dimension, element_dimension], true, true)
-                block_tabsupport();
-            }
-        }
-
-        if (enable_funnel && gridz > 3) {
-            x_element = n_st==0?n_divx>1?n_divx:gridx:1;
-            element_dimension = (gridx*l_grid-d_fo1)/x_element;
-            pattern_grid([x_element, 1], [element_dimension, element_dimension], true, true)
+            if (enable_funnel && gridz > 3)
+            pattern_linear((n_st==0?n_divx>1?n_divx:gridx:1), 1, (gridx*l_grid-r_fo1)/(n_st==0?n_divx>1?n_divx:gridx:1))
             transform_funnel()
-            block_funnel_inside();
+            block_funnel_outside();
+
+            if (n_divx > 1)
+            pattern_linear(n_divx-1,1,(gridx*l_grid-0.5)/(n_divx))
+            block_divider();
+
+            if (n_divx < 1)
+            pattern_linear(n_st == 0 ? n_divx>1 ? n_divx-1 : gridx-1 : 1, 1, (gridx*l_grid-r_fo1)/((n_divx>1 ? n_divx : gridx)))
+            block_tabsupport();
         }
+
+        if (enable_funnel && gridz > 3)
+        pattern_linear((n_st==0?n_divx>1?n_divx:gridx:1), 1, (gridx*l_grid-r_fo1)/(n_st==0?n_divx>1?n_divx:gridx:1))
+        transform_funnel()
+        block_funnel_inside();
 
         if (!enable_lip)
         translate([0,0,1.5*d_height])
@@ -173,7 +145,7 @@ module gridfinityVase() {
         block_x();
         block_inset();
         if (enable_pinch)
-        block_pinch(d_height);
+        block_pinch();
 
         if (bottom_layer <= 0)
         translate([0,0,-50+layer+0.01])
@@ -181,63 +153,100 @@ module gridfinityVase() {
     }
 }
 
-module gridfinityBaseVase(wall_thickness, bottom_thickness) {
+module gridfinityBaseVase() {
     difference() {
-        union() {
-            base_outer_shell(wall_thickness, bottom_thickness);
-            intersection() {
-                pattern_circular(4){
-                    rotate([0,0,45])
-                    translate([-wall_thickness/2, 3, 0])
-                    cube([wall_thickness, l_grid, BASE_PROFILE_HEIGHT]);
-
-                    if (enable_holes) {
-                        block_magnet_blank(wall_thickness);
-                    }
-                }
-                base_solid();
-            }
-            if (style_base != 4) {
-                translate([0, 0, BASE_PROFILE_HEIGHT])
-                linear_extrude(bottom_thickness)
-                profile_x(0.1);
-            }
+    union() {
+    difference() {
+        intersection() {
+            block_base_blank(0);
+            translate([0,0,-h_base-1])
+            rounded_rectangle(l_grid-0.5-0.005, l_grid-0.5-0.005, h_base*10, r_fo1/2+0.001);
         }
-        if (enable_holes) {
-            pattern_circular(4)
-            block_magnet_blank(0, false);
+        translate([0,0,0.01])
+        difference() {
+            block_base_blank(nozzle*4);
+            translate([0,0,-h_base])
+            cube([l_grid*2,l_grid*2,d_bottom*2],center=true);
         }
-
         // magic slice
-        // Tricks slicer into not ignoring the center.
-        rotate([0, 0, 90])
-        translate([0, 0, bottom_thickness])
-        cube([0.005, 2*l_grid, 2*BASE_PROFILE_HEIGHT]);
+        rotate([0,0,90])
+        translate([0,0,-h_base+d_bottom+0.01])
+        cube([0.001,l_grid*gridx,d_height+d_bottom*2]);
+
     }
+
+    pattern_circular(4)
+    intersection() {
+        rotate([0,0,45])
+        translate([-nozzle,3,-h_base+d_bottom+0.01])
+        cube([nozzle*2,l_grid*gridx,d_height+d_bottom*2]);
+
+        block_base_blank(nozzle*4-0.1);
+    }
+    if (enable_holes)
+    pattern_circular(4)
+    block_magnet_blank(nozzle);
+    }
+    if (enable_holes)
+    pattern_circular(4)
+    block_magnet_blank(0, false);
+
+    translate([0,0,h_base/2])
+    cube([l_grid*2, l_grid*2, h_base], center = true);
+    }
+
+    if (style_base != 4)
+    linear_extrude(d_bottom)
+    profile_x(0.1);
 }
 
 module block_magnet_blank(o = 0, half = true) {
-    magnet_radius = MAGNET_HOLE_RADIUS + o;
-
-    translate([d_hole/2, d_hole/2, 0.1])
+    translate([d_hole/2,d_hole/2,-h_base+0.1])
     difference() {
         hull() {
-            cylinder(r = magnet_radius, h = MAGNET_HOLE_DEPTH*2, center = true);
-            cylinder(r = magnet_radius-(BASE_PROFILE_HEIGHT+0.1-MAGNET_HOLE_DEPTH), h = (BASE_PROFILE_HEIGHT+0.1)*2, center = true);
+            cylinder(r = r_hole2+o, h = h_hole*2, center = true);
+            cylinder(r = (r_hole2+o)-(h_base+0.1-h_hole), h = (h_base+0.1)*2, center = true);
         }
         if (half)
         mirror([0,0,1])
-        cylinder(r=magnet_radius*2, h = (BASE_PROFILE_HEIGHT+0.1)*4);
+        cylinder(r=(r_hole2+o)*2, h = (h_base+0.1)*4);
     }
 }
 
-module block_pinch(height_mm) {
-    assert(is_num(height_mm));
+module block_base_blank(o = 0) {
+    mirror([0,0,1]) {
+        hull() {
+            rounded_square(l_grid-o-0.05-2*r_c2-2*r_c1, h_base, r_fo3/2);
+            rounded_square(l_grid-o-0.05-2*r_c2, h_base-r_c1, r_fo2/2);
+        }
+        hull() {
+            rounded_square(l_grid-o-0.05-2*r_c2, r_c2, r_fo2/2);
+            mirror([0,0,1])
+            rounded_square(l_grid-o-0.05, d_bottom, r_fo1/2);
+        }
+    }
+}
 
-    translate([0, 0, -BASE_PROFILE_HEIGHT])
-    block_wall(gridx, gridy, l_grid) {
-        translate([d_wall2-nozzle*2-TOLLERANCE*2,0,0])
-        profile_wall(height_mm);
+module block_pinch() {
+    sweep_rounded(gridx*l_grid-2*r_base-0.5-0.001, gridy*l_grid-2*r_base-0.5-0.001)
+    translate([r_base,0,0])
+    mirror([1,0,0])
+    translate([0,-(-d_height-h_base/2+r_c1),0])
+    copy_mirror([0,1,0])
+    difference() {
+        offset(delta = -nozzle*sqrt(2))
+        translate([0,-d_height-h_base/2+r_c1,0])
+        union() {
+            profile_wall_sub();
+            mirror([1,0,0])
+            square([10,d_height+h_base]);
+        }
+
+        translate([0,-50,0])
+        square([100,100], center = true);
+
+        translate([d_wall2-nozzle*2-d_clear*2,0,0])
+        square(r_c2*2);
     }
 }
 
@@ -305,7 +314,7 @@ module block_divider() {
         // divider slices cut to tabs
         if (n_st == 0)
         transform_style()
-        transform_vtab_base((n_st<2?gridx*l_grid/n_x-0.5-d_fo1:TAB_WIDTH_NOMINAL)-nozzle*4)
+        transform_vtab_base((n_st<2?gridx*l_grid/n_x-0.5-r_fo1:d_tabw)-nozzle*4)
         block_tab_base(-nozzle*sqrt(2));
     }
 }
@@ -315,9 +324,7 @@ module block_divider_edgecut() {
     rotate([90,0,90])
     linear_extrude(100)
     offset(delta = 0.1)
-    mirror([1,0,0])
-    translate([-BASE_TOP_RADIUS,0,0])
-    profile_wall($dh);
+    profile_wall_sub();
 }
 
 module transform_funnel() {
@@ -347,13 +354,14 @@ module block_funnel_outside() {
 module block_vase_base() {
     difference() {
         // base
-        translate([0,0,-BASE_PROFILE_HEIGHT]) {
+        translate([0,0,-h_base]) {
             translate([0,0,-0.1])
             color("firebrick")
             block_bottom(d_bottom, gridx, gridy, l_grid);
+            color("royalblue")
             block_wall(gridx, gridy, l_grid) {
-                if (enable_lip) profile_wall($dh);
-                else profile_wall2($dh);
+                if (enable_lip) profile_wall();
+                else profile_wall2();
             }
         }
 
@@ -382,14 +390,25 @@ module block_vase_base() {
     translate([shiftauto(i,n_x)*d_edge + shift*d_edge,0,0])
     intersection() {
         block_vase();
-        transform_vtab_base(n_st<2?gridx*l_grid/n_x-0.5-d_fo1:TAB_WIDTH_NOMINAL)
+        transform_vtab_base(n_st<2?gridx*l_grid/n_x-0.5-r_fo1:d_tabw)
         profile_tab();
     }
 }
 
+module profile_wall_sub_sub() {
+    polygon([
+        [0,0],
+        [nozzle*2,0],
+        [nozzle*2,d_height-1.2-d_wall2+nozzle*2],
+        [d_wall2-d_clear,d_height-1.2],
+        [d_wall2-d_clear,d_height+h_base],
+        [0,d_height+h_base]
+    ]);
+}
+
 module block_inset() {
     ixx = (gridx*l_grid-0.5)/2;
-    iyy = d_height/2.1;
+    iyy = d_height/1.875;
     izz = sqrt(ixx^2+iyy^2)*tan(40);
     if (enable_scoop_chamfer && enable_inset)
     difference() {
@@ -411,7 +430,7 @@ module block_inset() {
 }
 
 module block_inset_sub(x, y, ang) {
-    translate([0,(gridy*l_grid-0.5)/2+BASE_TOP_RADIUS,0])
+    translate([0,(gridy*l_grid-0.5)/2+r_fo1/2,0])
     mirror([0,1,0])
     linear_extrude(y,center=true)
     polygon([[-x,0],[x,0],[0,x*tan(ang)]]);
@@ -430,7 +449,7 @@ module block_flushscoop() {
     linear_extrude(d_height)
     union() {
         copy_mirror([1,0,0])
-        polygon([[0,0],[gridx*l_grid/2-BASE_TOP_RADIUS,0],[gridx*l_grid/2-BASE_TOP_RADIUS,1],[gridx*l_grid/2-BASE_TOP_RADIUS-r_c1*5,d_wall2-nozzle*2+1],[0,d_wall2-nozzle*2+1]]);
+        polygon([[0,0],[gridx*l_grid/2-r_fo1/2,0],[gridx*l_grid/2-r_fo1/2,1],[gridx*l_grid/2-r_fo1/2-r_c1*5,d_wall2-nozzle*2+1],[0,d_wall2-nozzle*2+1]]);
     }
 
     transform_scoop()
@@ -464,7 +483,7 @@ module block_tabscoop(a=m, b=0, c=0, d=-1) {
 }
 
 module transform_vtab(a=0,b=1) {
-    transform_vtab_base(gridx*l_grid/b-0.5-d_fo1+a)
+    transform_vtab_base(gridx*l_grid/b-0.5-r_fo1+a)
     children();
 }
 
@@ -501,8 +520,7 @@ module transform_scoop() {
 
 module block_vase(h = d_height*2) {
     translate([0,0,-0.1])
-    linear_extrude(h)
-    rounded_square([gridx*l_grid-0.5-nozzle, gridy*l_grid-0.5-nozzle], BASE_TOP_RADIUS+0.01-nozzle/2, center=true);
+    rounded_rectangle(gridx*l_grid-0.5-nozzle, gridy*l_grid-0.5-nozzle, h, r_base+0.01-nozzle/2);
 }
 
 module profile_x(x_f = 3) {
@@ -533,16 +551,4 @@ module block_x_sub() {
     linear_extrude(d_bottom*2+0.01,center=true)
     offset(0.05)
     profile_x();
-}
-
-module block_wall(gx, gy, l) {
-    translate([0, 0, BASE_PROFILE_HEIGHT])
-    sweep_rounded([gx*l-2*BASE_TOP_RADIUS-0.5-0.001, gy*l-2*BASE_TOP_RADIUS-0.5-0.001])
-    children();
-}
-
-module block_bottom( h = 2.2, gx, gy, l ) {
-    translate([0, 0, BASE_PROFILE_HEIGHT + 0.1])
-    linear_extrude(h)
-    rounded_square([gx*l-0.5-d_wall/4, gy*l-0.5-d_wall/4], BASE_TOP_RADIUS+0.01, center=true);
 }

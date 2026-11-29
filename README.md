@@ -28,6 +28,42 @@ The project can also be found on [Printables](https://www.printables.com/model/2
 - removed material from bases to save filament
 - vase mode bins
 
+## Added Features
+
+Modifications by Jeff Feige + claude-sonnet-5-5 (baseplate: 2026-09-17 to 09-19; bins: 2026-11-28 to 11-29). Items marked **NEW** were added in this fork; the rest are from the original project. Details are in the MODIFICATIONS block at the top of each `.scad` file, and every edit has `.before-<name>-edit` / `.after-<name>-edit` snapshot files in this folder for rollback.
+
+### Bins (`gridfinity-rebuilt-bins.scad`)
+- any size of bin (width/length/height)
+- height by units, internal depth, or overall size
+- any number of compartments (along both X and Y axis)
+- togglable scoop, tabs, split tabs and tab alignment
+- togglable holes (with supportless printing hole structures)
+- manual compartment construction
+- togglable lip, dividing bases, material removed from bases, vase mode
+- **NEW: adjustable wall thickness** (`Wall_thickness`): grows inward only, so the external Gridfinity footprint is unchanged; stops 5 mm below the stacking lip
+- **NEW: adjustable divider thickness** (`Divider_thickness`) for the divx/divy layout
+- **NEW: split bins larger than the build plate** (`Split_mode` Off / Auto / Manual)
+  - **NEW:** configurable build plate size and margin (`Build_plate_x/y`, `Plate_margin`) for different printers
+  - **NEW:** auto-split on the grid lines into the fewest, most even parts
+  - **NEW:** manual cut positions, up to 3 per axis, in grid units (fractions allowed, so cuts can fall between grid lines) or mm
+  - **NEW:** per-part output (`Part_to_render`): assembled, coloured preview with separation (`Explode_gap`), or one part ready to print; console reports part sizes and warns if one does not fit
+- **NEW: slide-together dovetail seam joint** with a rectangular key at the top (ledge/hard stop)
+  - **NEW:** joint built as a small chamfered bulge on the wall ends, using the 0.25 mm per-side gap outside and a little inside; the cavity stays open and the overall length is unchanged
+  - **NEW:** also placed at dividers that cross a seam
+  - **NEW:** adjustable fit (`Joint_clearance`, `Joint_taper`, `Key_height`, `Key_overhang`, `Joint_side_wall`, `Joint_chamfer`)
+- **NEW: optional floor keys** (`Floor_key_count`): dovetail tongues set flush into the floor for extra seam strength
+
+### Baseplates (`gridfinity-rebuilt-baseplate.scad`)
+- any size of baseplate; fit to drawer (`distancex/distancey`, `fitx/fity`)
+- styles: thin, weighted, skeletonized, screw together, screw together minimal
+- magnet holes with countersink or counterbore screw holes
+- **NEW: split baseplates larger than the build plate** (`enable_split`, `build_plate_x/y`, `split_gap`, `part_to_render`)
+- **NEW: dovetail seam joint** between parts (`seam_joint`, `joint_neck_width`, `joint_tip_width`, `joint_depth`)
+- **NEW: screw-together seams**: screw holes along every internal seam so parts bolt together
+- **NEW: thin plate reinforcement** (`thin_extra_height`, `thin_reinforcement_style`, `thin_foot_margin`): extra thickness below the official profile as a full slab or grid-pattern lattice, with an optional flared foot; the bin-facing profile stays to spec
+- **NEW: fit-to-drawer filler support**: the overhang beyond the grid is filled solid so it is not a floating cantilever
+- **NEW: bug fixes** to the reinforcement (added instead of subtracted, no style bleed into other plate styles, boundary ribs clipped flush)
+
 ### Printable Holes
 The printable holes allow your slicer to bridge the gap inside the countersunk magnet hole (using the technique shown [here](https://www.youtube.com/watch?v=W8FbHTcB05w)) so that supports are not needed.
 
