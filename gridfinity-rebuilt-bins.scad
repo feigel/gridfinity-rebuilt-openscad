@@ -20,6 +20,8 @@
    The tongue height is computed so the tongue clears the stacking lip support (from upstream's STACKING_LIP geometry) and any label tab
    (TAB_POLYGON) while it is lowered, and pockets are cut up through scoops. A seam that would meet a divider or a rounded compartment
    corner is moved a little past it (reported in the log).
+ - Wall_joints on/off: with it off the seam is a flat cut along the walls (nothing intrudes into the interior) and the parts are held by
+   floor keys and/or glue. Floor keys and wall joints can be used together, alone, or not at all.
  - Optional floor keys (Floor_key_count): dovetail tongues set flush into the floor, sliding down like the wall joints.
  - Joint_test_piece: renders only two short halves of the first seam so the fit can be checked in minutes before a long print.
 
@@ -195,7 +197,9 @@ Joint_floor = 1.2; // [0.6:0.1:3]
 Joint_height = 0; // [0:0.5:40]
 // Clearance kept between the starting position of the tongue and the stacking lip support (mm).
 Slide_margin = 0.5; // [0:0.1:3]
-// Also put a joint beside each divider that crosses a seam.
+// Wall joints (the dovetail and key beside the walls). Turn off to keep the whole interior open: the seam is then a plain flat cut along the walls, held together by floor keys and/or glue.
+Wall_joints = true;
+// Also put a joint beside each divider that crosses a seam (needs Wall_joints).
 Divider_joints = true;
 // Shorten a back-wall joint when a label tab overhangs it (the tab would block the slide-down). Turn off only if you know no tab sits at the seam.
 Joint_check_tabs = true;
@@ -327,7 +331,7 @@ divs_y = cut_cylinders ? [] : div_lines(divy, infill.y);   // run along x
 divs_x = cut_cylinders ? [] : div_lines(divx, infill.x);   // run along y
 
 // ----- split positions (mm from the low edge of the bin) -----
-seam_extra = Joint_depth;   // how far a part sticks out past its seam (the tongue)
+seam_extra = (Wall_joints || Floor_key_count > 0) ? Joint_depth : 0;   // how far a part sticks out past its seam (the tongue)
 function to_mm(v) = Split_units == "mm" ? v : v*unit_mm;
 function used(a) = [for (v=a) if (v > 0) to_mm(v)];
 function auto_cuts(n_units, plate) =
@@ -346,9 +350,11 @@ y_edge = -gridy*unit_mm/2;
 // (y_t, from the stock wall face) the corner fillet reaches corner_clear along the seam direction, so the seam goes that much further.
 y_t = max(yp0_wall + jc - d_wall, 0);
 corner_clear = y_t >= r_f2 ? 0 : r_f2 - sqrt(r_f2*r_f2 - (r_f2 - y_t)*(r_f2 - y_t));
+// Without wall joints only a floor key pocket (or nothing) reaches into the next part, so the reach is shorter.
+nudge_reach = Wall_joints ? Joint_depth + jc + 1.5 : (Floor_key_count > 0 ? Joint_depth + jc + 0.5 : 0);
 function nudge_seam(sw, divs) =
-    let(hit = [for (d = divs) if (d - div_eff/2 < sw + Joint_depth + jc + 1.5 && d + div_eff/2 > sw - 0.01) d])
-    len(hit) == 0 ? sw : hit[0] + div_eff/2 + corner_clear + 0.3;
+    let(hit = [for (d = divs) if (d - div_eff/2 < sw + nudge_reach && d + div_eff/2 > sw - 0.01) d])
+    len(hit) == 0 ? sw : hit[0] + div_eff/2 + (Wall_joints ? corner_clear + 0.3 : 0.1);
 cuts_x = [for (c = cuts_x_raw) nudge_seam(x_edge + c, divs_x) - x_edge];
 cuts_y = [for (c = cuts_y_raw) nudge_seam(y_edge + c, divs_y) - y_edge];
 // region boundaries in world coordinates (outer entries reach past the bin)
@@ -416,9 +422,11 @@ z_jt = joint_top(false);                        // lip-limited joint top (low wa
 z_jt_tab = joint_top(true);                     // joint top under a label tab
 joint_inward = yp0_wall - wall_eff + pocket_w + Joint_side_wall + Joint_inward_extra;   // bulge depth beyond the wall
 
-assert(z_jt - z_pf >= Key_height + 3, str("Bin too short for the joint: tongue height ", z_jt - z_pf, " mm is less than Key_height + 3. Lower Key_height or use a taller bin."));
+assert(!Wall_joints || z_jt - z_pf >= Key_height + 3, str("Bin too short for the joint: tongue height ", z_jt - z_pf, " mm is less than Key_height + 3. Lower Key_height or use a taller bin."));
 assert(Joint_outward <= 0.25, "Joint_outward must be at most 0.25 mm.");
-if (Split_mode != "Off")
+if (Split_mode != "Off" && !Wall_joints)
+    echo(str("Wall joints OFF: seams are flat along the walls", Floor_key_count > 0 ? str(", joined by up to ", Floor_key_count, " floor key(s) per seam. Glue the seam along the walls.") : ". No floor keys either, so glue the whole seam."));
+if (Split_mode != "Off" && Wall_joints)
     echo(str("Seam joint: tongue ", z_jt - z_pf, " mm tall (z ", z_pf, " to ", z_jt, "), ",
              (style_tab != 5 && !cut_cylinders && Joint_check_tabs) ? str("under a label tab ", z_jt_tab - z_pf, " mm, ") : "",
              "key ", key_w, " wide, pocket ", pocket_w, " wide. Bulge reaches ", joint_inward,
@@ -443,6 +451,7 @@ function div_joint(d, zj, zc) =
 // ty = distance of a Y seam from the front face of the compartment it enters (-1 for an X seam): the scoop there
 // is the same for every joint on the seam. For an X seam the scoop only matters beside the low wall and dividers.
 function seam_joints(lo, hi, first, last, L, divs, tab_hit = false, ty = -1) =
+    !Wall_joints ? [] :
     let(zj = (last && tab_hit) ? z_jt_tab : z_jt,
         zc = function(t) max(zj + 2, scoop_top(t) + 1),
         tl = ty >= 0 ? ty : yp0_wall + jc - d_wall,
