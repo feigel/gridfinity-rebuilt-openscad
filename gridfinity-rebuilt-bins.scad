@@ -179,6 +179,8 @@ Joint_angle = 15; // [8:1:35]
 Key_height = 4; // [2:0.5:10]
 // How much wider the key is than the dovetail tip, per side (mm). This is the ledge width.
 Key_overhang = 0.6; // [0.3:0.05:2]
+// Vertical gap between the key and its ledge (mm). The pocket's ledge is lowered by this much so a slightly drooping or rounded key underside cannot hold the tongue half up. Halves then rest on the floor, not on the key. 0 = key sits directly on the ledge.
+Ledge_clearance = 0.4; // [0:0.05:1]
 // Solid material beside the pocket on the cavity side (mm). 2 line widths = 1.24 is a sturdy minimum.
 Joint_side_wall = 1.24; // [0.6:0.02:3]
 // Extra bulge towards the interior beyond the minimum (mm). The minimum is the pocket plus the side wall.
@@ -477,7 +479,8 @@ module joint_male(z_jt) {
 // Pocket (in the neighbouring part): open at the top, closed at the bottom.
 module joint_female(z_jt, z_cut) {
     translate([0,0,z_pf]) linear_extrude(z_jt - Key_height - z_pf + 0.01) dovetail2d(jc, dt_neck, dt_tip, Joint_depth);
-    translate([0,0,z_jt-Key_height]) linear_extrude(z_cut - (z_jt - Key_height)) key2d(jc, key_w, Joint_depth);
+    // key section: its bottom (the ledge) is Ledge_clearance below the key's underside
+    translate([0,0,z_jt-Key_height-Ledge_clearance]) linear_extrude(z_cut - (z_jt - Key_height - Ledge_clearance)) key2d(jc, key_w, Joint_depth);
 }
 // Floor key: dovetail prism set into the floor, same slide-down direction, flush with the floor top.
 fk_tip = Floor_key_width;

@@ -168,11 +168,12 @@
             "Part_to_render": "-1",
             "Explode_gap": "6",
             "Line_width": "0.62",
-            "Joint_clearance": "0.3",
+            "Joint_clearance": "0.2",
             "Joint_angle": "15",
             "Joint_depth": "4",
             "Floor_key_count": "2",
-            "Joint_test_piece": "false"
+            "Joint_test_piece": "false",
+            "Ledge_clearance": "0.4"
         }
     }
 }
