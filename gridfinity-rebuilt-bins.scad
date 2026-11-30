@@ -22,6 +22,13 @@
    corner is moved a little past it (reported in the log).
  - Wall_joints on/off: with it off the seam is a flat cut along the walls (nothing intrudes into the interior) and the parts are held by
    floor keys and/or glue. Floor keys and wall joints can be used together, alone, or not at all.
+ - Lap_seam (needs Wall_joints off, walls >= Lap_min_wall = 2 mm): a glue-friendly half-lap along the OUTER walls. The inner half of each wall
+   end overlaps the neighbouring part (Lap_length, Lap_clearance as glue gap). The part that is lowered into place carries a tab with a
+   45 degree ramp underneath, so it prints without supports; the other part has the matching notch. The interior stays open, the outer half
+   of the wall and the stacking lip are plain flat cuts, and the tab starts below the lip so it can be lowered Lap_drop mm into place.
+   Thinner walls automatically get a plain flat seam (see the log).
+ - Correction: the stock outer wall under the lip is 1.25 mm (stock_wall), not d_wall = 0.95 mm. Walls of 1.25 mm and thicker and every unsplit
+   bin are unchanged; only splits made with the stock wall (Wall_thickness 0) shift slightly.
  - Optional floor keys (Floor_key_count): dovetail tongues set flush into the floor, sliding down like the wall joints.
  - Joint_test_piece: renders only two short halves of the first seam so the fit can be checked in minutes before a long print.
 
@@ -210,6 +217,18 @@ Floor_key_depth = 4; // [2:0.5:6]
 // Width of the floor key at its tip (mm).
 Floor_key_width = 10; // [4:0.5:24]
 
+/* [Lap seam for gluing] */
+// Glue-friendly seam along the outer walls, for splits WITHOUT wall joints (turn Wall_joints off). The inner half of each wall overlaps the neighbouring part like a half-lap joint, which gives a much bigger glue surface than a flat cut, keeps the walls aligned, and leaves the interior open. The outer half, the top of the wall and the stacking lip are plain flat cuts.
+Lap_seam = false;
+// Length of the overlap along the wall (mm). A 45 degree ramp under the tab keeps it printable without supports, so it is limited by the wall height (the log shows the length actually used).
+Lap_length = 20; // [6:1:60]
+// Gap between the two halves of the lap for the glue (mm), on every face.
+Lap_clearance = 0.15; // [0.05:0.05:0.4]
+// How far the lower part is lowered into place (mm). The tab has to start below the stacking lip of the neighbouring part, so a bigger drop makes the tab a little less tall. With floor keys it is at least Floor_key_depth + 1.
+Lap_drop = 5; // [2:0.5:12]
+// Walls thinner than this get a plain flat seam instead (each half of the lap would be too thin to print). 1.5 mm walls are marginal.
+Lap_min_wall = 2; // [1:0.1:4]
+
 /* [Slicer modifier for the joints] */
 // What to render. "Bin" = the bin / parts. "Joint modifier" = only boxes around the joints of the part chosen by Part_to_render (1..n), placed exactly where that part sits. Export it as its own STL and add it in OrcaSlicer as a MODIFIER on that part (right click the part > Add modifier > Load...), then give the modifier its own slower wall speeds. Printing the joints slowly makes them fit like a short test print.
 Output = "Bin"; // [Bin, Joint modifier]
@@ -256,7 +275,8 @@ infill = bin_get_infill_size_mm(bin1);         // inside of the stock walls: [x,
 unit_mm = GRID_DIMENSIONS_MM.x / (half_grid ? 2 : 1);
 z_liner_top = bin_h - 5;                       // thickening stops here, clear of the lip support
 z_div_top = bin_h - STACKING_LIP_SUPPORT_HEIGHT; // stock top of the dividers
-wall_eff = max(Wall_thickness, d_wall);
+stock_wall = d_wall + d_div/4;                 // measured: the stock outer wall under the lip is 1.25 mm (0.95 plus half the divider inset of the cutters)
+wall_eff = max(Wall_thickness, stock_wall);
 
 // Extra wall thickness: a ring just inside the stock wall (inward growth only).
 module wall_liner() {
@@ -330,12 +350,34 @@ function div_lines(n, total) = n > 1 ? [for (i=[1:n-1]) -total/2 + i*total/n] : 
 divs_y = cut_cylinders ? [] : div_lines(divy, infill.y);   // run along x
 divs_x = cut_cylinders ? [] : div_lines(divx, infill.x);   // run along y
 
+// ----- Lap (rabbet) seam: overlap of the inner half of the outer walls -----
+// The seam plane is cut at u = 0 as usual. In the inner half of each outer wall the LOWER part (the one that is lowered into
+// place, like the floor-key tongues) reaches forward over the higher part by lap_L with a tab whose underside is a 45 degree
+// ramp, so it prints without supports and lands on the matching ramp in the notch of the higher part.
+lap_k = Lap_clearance*sqrt(2);                               // ramp offset giving a perpendicular gap of Lap_clearance
+// The tab is lowered into the notch from above. Its top at the start must stay under the stacking-lip support of the
+// neighbouring part, whose underside rises 1:1 from bin_h + (lowest lip point) at the outer face.
+lap_D = Floor_key_count > 0 ? max(Lap_drop, Floor_key_depth + 1) : Lap_drop;
+lap_lipmin = min([for (p = STACKING_LIP) p.y]);              // lowest point of the lip support (below the wall top)
+// The notch is cut up to just under the lip support at its depth, so no ledge of wall is left above it.
+lap_ztop = bin_h + lap_lipmin + max(wall_eff/2 - Lap_clearance/2, d_wall + 0.02) - 0.2;
+lap_lip_z = bin_h + lap_lipmin + max(wall_eff/2 - Lap_clearance/2, d_wall + 0.02) + Lap_clearance - Slide_margin;
+lap_tt = min(z_liner_top, lap_lip_z - lap_D, lap_ztop - Slide_margin - lap_D);   // top of the tab
+lap_Lmax = lap_tt - BASE_HEIGHT - 6 - lap_k;                 // keep at least 6 mm of tab height at its far end
+lap_L = min(Lap_length, lap_Lmax);
+lap_why = Split_mode == "Off" ? "no split" : Wall_joints ? "Wall_joints is on (turn it off)" : wall_eff < Lap_min_wall - 0.001 ? str("wall ", wall_eff, " mm is thinner than Lap_min_wall ", Lap_min_wall) : lap_L < 4 ? "the bin is too short" : "";
+lap_on = Lap_seam && lap_why == "";
+lap_ext = lap_on ? lap_L : 0;                                // how far the tab of the lower part reaches over the higher one
+lap_Dn = max(wall_eff/2 - Lap_clearance/2, d_wall + 0.02);   // depth (from the outer face) to which the higher part keeps its wall
+lap_Dt = lap_Dn + Lap_clearance;                             // depth at which the tab of the lower part starts
+fk_edge = lap_on ? max(3, wall_eff + 1) : 3;                 // floor keys stay clear of the wall ends
+
 // ----- split positions (mm from the low edge of the bin) -----
 seam_extra = (Wall_joints || Floor_key_count > 0) ? Joint_depth : 0;   // how far a part sticks out past its seam (the tongue)
 function to_mm(v) = Split_units == "mm" ? v : v*unit_mm;
 function used(a) = [for (v=a) if (v > 0) to_mm(v)];
 function auto_cuts(n_units, plate) =
-    let(per = max(1, floor((plate - Plate_margin - seam_extra)/unit_mm)),
+    let(per = max(1, floor((plate - Plate_margin - max(seam_extra, lap_ext))/unit_mm)),
         n = ceil(n_units/per))
     n < 2 ? [] : [for (i=[1:n-1]) round(i*n_units/n)*unit_mm];
 cuts_x_raw = Split_mode == "Off" ? [] : Split_mode == "Auto" ? auto_cuts(gridx, Build_plate_x)
@@ -364,7 +406,7 @@ nx = len(bnd_x)-1;
 ny = len(bnd_y)-1;
 // printed extent of a part along one axis
 function ext_lo(b, i, lx) = i == 0 ? -lx/2 : b[i];
-function ext_hi(b, i, n, lx) = i == n-1 ? lx/2 : b[i+1] + seam_extra;
+function ext_hi(b, i, n, lx) = i == n-1 ? lx/2 : b[i+1] + max(seam_extra, lap_ext);
 
 assert(len([for (i=[0:len(cuts_x)-2]) if (cuts_x[i+1] <= cuts_x[i]) 1]) == 0, "Split_x positions must be ascending.");
 assert(len([for (i=[0:len(cuts_y)-2]) if (cuts_y[i+1] <= cuts_y[i]) 1]) == 0, "Split_y positions must be ascending.");
@@ -426,6 +468,10 @@ assert(!Wall_joints || z_jt - z_pf >= Key_height + 3, str("Bin too short for the
 assert(Joint_outward <= 0.25, "Joint_outward must be at most 0.25 mm.");
 if (Split_mode != "Off" && !Wall_joints)
     echo(str("Wall joints OFF: seams are flat along the walls", Floor_key_count > 0 ? str(", joined by up to ", Floor_key_count, " floor key(s) per seam. Glue the seam along the walls.") : ". No floor keys either, so glue the whole seam."));
+if (Split_mode != "Off" && Lap_seam)
+    echo(lap_on ? str("Lap seam ON: ", lap_L, " mm long", lap_L < Lap_length ? str(" (limited from ", Lap_length, " by the bin height)") : "", ", tab top at z ", lap_tt, " so it can be lowered ", lap_D, " mm into place",
+                      ", wall ", wall_eff, " mm: the higher part keeps ", lap_Dn, " mm of the outer wall, the tab on the lower part is ", wall_eff - lap_Dt, " mm thick, glue gap ", Lap_clearance, " mm. Each lower part is up to ", lap_L, " mm longer.")
+                : str("Lap seam NOT applied: ", lap_why, "."));
 if (Split_mode != "Off" && Wall_joints)
     echo(str("Seam joint: tongue ", z_jt - z_pf, " mm tall (z ", z_pf, " to ", z_jt, "), ",
              (style_tab != 5 && !cut_cylinders && Joint_check_tabs) ? str("under a label tab ", z_jt_tab - z_pf, " mm, ") : "",
@@ -513,7 +559,7 @@ function fk_cut_top(t) = max(z_fk0 + Floor_key_depth + 3, scoop_top(t) + 1);
 function floor_keys(lo, hi, first, last, L, ncell, divs, joints) =
     let(c0 = -L/2 - 0.25,   // low edge of the cell grid along the seam
         ok = [for (k=[0:ncell-1]) let(c = c0 + (k+0.5)*unit_mm)
-            if (c - fk_tip/2 >= lo + 3 && c + fk_tip/2 <= hi - 3
+            if (c - fk_tip/2 >= lo + fk_edge && c + fk_tip/2 <= hi - fk_edge
                 && len([for (j = joints) if (c + fk_tip/2 + 2 > j[1] && c - fk_tip/2 - 2 < j[2]) 1]) == 0
                 && len([for (d = divs) if (abs(c - d) < div_eff/2 + fk_tip/2 + 2) 1]) == 0) c],
         m = len(ok), n = min(Floor_key_count, m))
@@ -523,6 +569,22 @@ function floor_keys(lo, hi, first, last, L, ncell, divs, joints) =
 module at_seam(axis, s, v) {
     if (axis == 0) translate([s, v, 0]) children();
     else translate([0, s, 0]) multmatrix([[0,1,0,0],[1,0,0,0],[0,0,1,0],[0,0,0,1]]) translate([0, v, 0]) children();
+}
+
+// Prism along v (the direction across the wall) between va and vb, from a polygon in (u, z).
+module lap_prism(pts, va, vb) { translate([0, vb, 0]) rotate([90, 0, 0]) linear_extrude(vb - va) polygon(pts); }
+// Region the LOWER part takes from the higher part's territory: the inner half of the wall ends, above a 45 degree ramp.
+module lap_tab_region(Lb, first, last) {
+    pts = [[-0.02, BASE_HEIGHT + lap_k - 0.02], [lap_L, BASE_HEIGHT + lap_k + lap_L], [lap_L, lap_tt], [-0.02, lap_tt]];
+    if (last)  lap_prism(pts, Lb/2 - wall_eff - 0.02, Lb/2 - lap_Dt);
+    if (first) lap_prism(pts, -Lb/2 + lap_Dt, -Lb/2 + wall_eff + 0.02);
+}
+// Region removed from the HIGHER part: the matching notch with the ramp floor, Lap_clearance larger on every face.
+module lap_notch_region(Lb, first, last) {
+    c = Lap_clearance;
+    pts = [[-0.02, BASE_HEIGHT - 0.02], [lap_L + c, BASE_HEIGHT + lap_L + c], [lap_L + c, lap_ztop], [-0.02, lap_ztop]];
+    if (last)  lap_prism(pts, Lb/2 - wall_eff - 0.02, Lb/2 - lap_Dn);
+    if (first) lap_prism(pts, -Lb/2 + lap_Dn, -Lb/2 + wall_eff + 0.02);
 }
 
 // ----- one part of the split bin (ci = column, cj = row) -----
@@ -546,7 +608,12 @@ module bin_part(ci, cj) {
                     if (cj < ny-1) for (j=jyt) at_seam(1, y1, 0) joint_bulge(j);
                     if (cj > 0)    for (j=jyb) at_seam(1, y0, 0) joint_bulge(j);
                 }
-                translate([x0, y0, -1]) cube([x1-x0, y1-y0, 500]);
+                union() {
+                    translate([x0, y0, -1]) cube([x1-x0, y1-y0, 500]);
+                    // lap tabs: this part reaches forward over the next part along the inner half of the walls
+                    if (lap_on && ci < nx-1) at_seam(0, x1, 0) lap_tab_region(bin_ly, cj == 0, cj == ny-1);
+                    if (lap_on && cj < ny-1) at_seam(1, y1, 0) lap_tab_region(bin_lx, ci == 0, ci == nx-1);
+                }
             }
             // tongues reaching into the next part
             if (ci < nx-1) for (j=jxr) at_seam(0, x1, j[0]) joint_male(j[5]);
@@ -554,6 +621,9 @@ module bin_part(ci, cj) {
             if (ci < nx-1) for (v=fxr) at_seam(0, x1, v) floor_key_male();
             if (cj < ny-1) for (v=fyt) at_seam(1, y1, v) floor_key_male();
         }
+        // lap notches: the inner half of the wall ends, where the previous part's tab lies
+        if (lap_on && ci > 0) at_seam(0, x0, 0) lap_notch_region(bin_ly, cj == 0, cj == ny-1);
+        if (lap_on && cj > 0) at_seam(1, y0, 0) lap_notch_region(bin_lx, ci == 0, ci == nx-1);
         // pockets for the previous part's tongues
         if (ci > 0) for (j=jxl) at_seam(0, x0, j[0]) joint_female(j[5], j[6]);
         if (cj > 0) for (j=jyb) at_seam(1, y0, j[0]) joint_female(j[5], j[6]);
@@ -590,12 +660,14 @@ module test_half(ci, cj, lo_side) {
     sx = nx > 1;                       // use the first X seam if there is one, else the first Y seam
     seam = sx ? bnd_x[1] : bnd_y[1];
     depth = Test_piece_depth > 0 ? Test_piece_depth : joint_inward + wall_eff + Joint_outward + 6;
-    a = lo_side ? seam - Test_piece_length : seam;
-    b = lo_side ? seam + Joint_depth + 0.01 : seam + Test_piece_length;
+    tlen = max(Test_piece_length, lap_ext + 6);
+    a = lo_side ? seam - tlen : seam;
+    b = lo_side ? seam + max(Joint_depth, lap_ext) + 0.01 : seam + tlen;
+    zt = lap_on ? lap_ztop + 2 : max(z_jt, z_jt_tab) + 4;
     intersection() {
         bin_part(ci, cj);
-        if (sx) translate([a, -bin_ly/2 - 2, -1]) cube([b-a, depth + 2, max(z_jt, z_jt_tab) + 4]);
-        else    translate([-bin_lx/2 - 2, a, -1]) cube([depth + 2, b-a, max(z_jt, z_jt_tab) + 4]);
+        if (sx) translate([a, -bin_ly/2 - 2, -1]) cube([b-a, depth + 2, zt]);
+        else    translate([-bin_lx/2 - 2, a, -1]) cube([depth + 2, b-a, zt]);
     }
 }
 
@@ -603,8 +675,8 @@ if (Joint_test_piece) {
     assert(Split_mode != "Off" && (nx > 1 || ny > 1), "Joint_test_piece needs a split: set Split_mode to Auto or Manual and make sure at least one seam exists.");
     // the two halves next to each other, with a gap
     test_half(0, 0, true);
-    if (nx > 1) translate([Explode_gap + Test_piece_length + Joint_depth, 0, 0]) test_half(1, 0, false);
-    else translate([0, Explode_gap + Test_piece_length + Joint_depth, 0]) test_half(0, 1, false);
+    if (nx > 1) translate([Explode_gap + max(Test_piece_length, lap_ext + 6) + max(Joint_depth, lap_ext), 0, 0]) test_half(1, 0, false);
+    else translate([0, Explode_gap + max(Test_piece_length, lap_ext + 6) + max(Joint_depth, lap_ext), 0]) test_half(0, 1, false);
 } else if (Output == "Joint modifier") {
     assert(Split_mode != "Off" && Part_to_render > 0 && Part_to_render <= nx*ny, "Output = Joint modifier needs Split_mode Auto/Manual and Part_to_render set to one part (1 to the number of parts).");
     for (j=[0:ny-1], i=[0:nx-1]) if (j*nx+i+1 == Part_to_render) {
