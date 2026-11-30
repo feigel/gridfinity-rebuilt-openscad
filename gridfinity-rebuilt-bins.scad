@@ -6,15 +6,26 @@
  The earlier version for the old flat library is on branch my-changes (gridfinity-rebuilt-bins.scad).
  With the added features off (Wall_thickness 0, Divider_thickness 0, Split_mode Off) the output matches upstream.
 
- Features added so far (ported):
+ Features added:
  - Wall_thickness: thicker outer walls. Growth is inward only, so the external Gridfinity footprint is unchanged;
    the thickening stops 5 mm below the top of the wall, clear of the stacking lip.
  - Divider_thickness: thicker dividers between compartments (inward/both sides of the divider centre line).
  - Splitting for the build plate (Split_mode Off/Auto/Manual, Build_plate_x/y, Plate_margin): auto-split on the grid
    lines into the fewest even parts, or manual cut positions in grid units (fractions allowed) or mm.
  - Part_to_render: 0 = assembled, -1 = preview of all parts with Explode_gap separation, 1..n = one part ready to print.
+ - Slide-down dovetail seam joint with a key: each seam gets joints at the wall ends (and beside dividers that cross it). The part
+   carrying the tongue is LOWERED into the pocket of its neighbour; the key rests on a ledge as a hard stop. The joint is a small
+   chamfered bulge beside the wall and sits low in the wall, so the rim and stacking lip are untouched and bins stack flush.
+   Sizes are derived from the nozzle line width (Line_width) and the flank angle (Joint_angle), and the log shows the play along the seam.
+   The tongue height is computed so the tongue clears the stacking lip support (from upstream's STACKING_LIP geometry) and any label tab
+   (TAB_POLYGON) while it is lowered, and pockets are cut up through scoops. A seam that would meet a divider or a rounded compartment
+   corner is moved a little past it (reported in the log).
+ - Optional floor keys (Floor_key_count): dovetail tongues set flush into the floor, sliding down like the wall joints.
+ - Joint_test_piece: renders only two short halves of the first seam so the fit can be checked in minutes before a long print.
 
- Not ported yet: the slide-together seam joints (dovetail with key) and the floor keys. Until then a seam is a plain cut.
+ Known limits: the joint bulge reaches about 7 mm into the interior beyond the wall with the default sizes (a locking, slide-down dovetail
+ needs that width). Parts of a bin with seams in both directions should be joined one seam at a time. Seams are checked for label tabs
+ on the back wall only.
 */
 
 // ===== INFORMATION ===== //
@@ -152,6 +163,55 @@ Part_to_render = -1; // [-1:1:40]
 // Gap between parts in the preview (mm).
 Explode_gap = 6; // [0:1:50]
 
+/* [Seam joint (slide-down dovetail with key)] */
+// The cavity stays open across a seam. Each joint is a small chamfered bulge beside the wall (or a divider). The part carrying the tongue is LOWERED into the pocket of its neighbour. Bins still stack flush: the joint sits low in the wall, clear of the stacking lip.
+// Your nozzle's line width (mm). Thin joint features are sized from it. 0.62 for a 0.6 mm nozzle.
+Line_width = 0.62; // [0.3:0.01:1]
+// Gap between tongue and pocket on every side (mm). 0.3 suits a 0.6 mm nozzle in PLA; tune with the test piece.
+Joint_clearance = 0.3; // [0.1:0.05:0.6]
+// How far the tongue reaches into the neighbouring part (mm).
+Joint_depth = 4; // [3:0.5:12]
+// Dovetail width at its root (mm). At least 3 line widths is sturdy.
+Joint_neck = 2.0; // [1:0.1:6]
+// Angle of the dovetail flanks (degrees). Steeper = tighter lock but a wider joint. The play along the seam is Joint_clearance / tan(angle): about 1.1 mm at 15 degrees with 0.3 mm clearance.
+Joint_angle = 15; // [8:1:35]
+// Height of the rectangular key on top of the tongue (mm). It rests on a ledge: a hard stop for the slide-down.
+Key_height = 4; // [2:0.5:10]
+// How much wider the key is than the dovetail tip, per side (mm). This is the ledge width.
+Key_overhang = 0.6; // [0.3:0.05:2]
+// Solid material beside the pocket on the cavity side (mm). 2 line widths = 1.24 is a sturdy minimum.
+Joint_side_wall = 1.24; // [0.6:0.02:3]
+// Extra bulge towards the interior beyond the minimum (mm). The minimum is the pocket plus the side wall.
+Joint_inward_extra = 0; // [0:0.1:4]
+// How far the bulge sticks out past the outer wall into the 0.25 mm per-side gap Gridfinity leaves (mm). Keep at or below 0.25 so bins still fit side by side.
+Joint_outward = 0.2; // [0:0.05:0.25]
+// Chamfer on the protruding edges of the bulge (mm).
+Joint_chamfer = 1; // [0:0.1:2]
+// Material under the bottom of the pocket (mm above the floor).
+Joint_floor = 1.2; // [0.6:0.1:3]
+// Tongue height (mm). 0 = as tall as possible while the tongue clears the stacking lip (and any label tab) during the slide-down. A value here caps the height.
+Joint_height = 0; // [0:0.5:40]
+// Clearance kept between the starting position of the tongue and the stacking lip support (mm).
+Slide_margin = 0.5; // [0:0.1:3]
+// Also put a joint beside each divider that crosses a seam.
+Divider_joints = true;
+// Shorten a back-wall joint when a label tab overhangs it (the tab would block the slide-down). Turn off only if you know no tab sits at the seam.
+Joint_check_tabs = true;
+// Floor keys per seam (0 = off). Dovetail tongues in the floor, sliding down like the wall joints, top flush with the floor. They sit at grid-cell centres.
+Floor_key_count = 0; // [0:1:6]
+// Depth of the floor key pocket below the floor (mm). Floor keys must stay clear of the base grooves.
+Floor_key_depth = 4; // [2:0.5:6]
+// Width of the floor key at its tip (mm).
+Floor_key_width = 10; // [4:0.5:24]
+
+/* [Joint test piece] */
+// Render only a small test pair (wall ends at the first seam) instead of the bin. Print it to check the fit in a few minutes before committing to a long print.
+Joint_test_piece = false;
+// Length of each half of the test piece along the wall (mm).
+Test_piece_length = 20; // [12:1:60]
+// Depth of the test piece from the outer wall (mm). 0 = just the wall joint. About 30 also includes a floor key.
+Test_piece_depth = 0; // [0:1:60]
+
 // ===== IMPLEMENTATION ===== //
 
 bin1 = new_bin(
@@ -239,20 +299,50 @@ module bin_full() {
     }
 }
 
+// ----- shared by the splitting and the joints -----
+// Scoop (front wall of every compartment): a quarter circle of radius scoop * cavity height / 2, from cutouts.scad.
+// Pockets must be cut up through it, because it is solid material above the floor.
+scoop_r = (cut_cylinders || scoop <= 0) ? 0 : scoop * (depth > 0 ? depth : infill.z) / 2;
+// Height of the scoop surface at distance t from the compartment's front face (0 if there is none).
+function scoop_top(t) = (scoop_r <= 0 || t >= scoop_r) ? 0
+    : BASE_HEIGHT + scoop_r - sqrt(max(scoop_r*scoop_r - (scoop_r - max(t, 0))*(scoop_r - max(t, 0)), 0));
+// Front face (towards -y) of the compartment that contains position pos along y.
+function front_face(pos, divs, wall_face) = max(concat([wall_face], [for (d = divs) if (d + div_eff/2 <= pos) d + div_eff/2]));
+// Pocket starts at the inner face of the wall: the wall above must not block the slide-down.
+yp0_wall = max(wall_eff, Joint_side_wall - Joint_outward);
+jc = Joint_clearance;
+div_stock = d_div/2;                            // stock divider thickness in this library version
+div_eff = max(Divider_thickness, div_stock);
+// divider lines (constant y for divy, constant x for divx), same equal spacing as bin_subdivide
+function div_lines(n, total) = n > 1 ? [for (i=[1:n-1]) -total/2 + i*total/n] : [];
+divs_y = cut_cylinders ? [] : div_lines(divy, infill.y);   // run along x
+divs_x = cut_cylinders ? [] : div_lines(divx, infill.x);   // run along y
+
 // ----- split positions (mm from the low edge of the bin) -----
-seam_extra = 0;   // how far a part sticks out past its seam (tongues); 0 until the joints are ported
+seam_extra = Joint_depth;   // how far a part sticks out past its seam (the tongue)
 function to_mm(v) = Split_units == "mm" ? v : v*unit_mm;
 function used(a) = [for (v=a) if (v > 0) to_mm(v)];
 function auto_cuts(n_units, plate) =
     let(per = max(1, floor((plate - Plate_margin - seam_extra)/unit_mm)),
         n = ceil(n_units/per))
     n < 2 ? [] : [for (i=[1:n-1]) round(i*n_units/n)*unit_mm];
-cuts_x = Split_mode == "Off" ? [] : Split_mode == "Auto" ? auto_cuts(gridx, Build_plate_x)
+cuts_x_raw = Split_mode == "Off" ? [] : Split_mode == "Auto" ? auto_cuts(gridx, Build_plate_x)
          : used([Split_x1,Split_x2,Split_x3]);
-cuts_y = Split_mode == "Off" ? [] : Split_mode == "Auto" ? auto_cuts(gridy, Build_plate_y)
+cuts_y_raw = Split_mode == "Off" ? [] : Split_mode == "Auto" ? auto_cuts(gridy, Build_plate_y)
          : used([Split_y1,Split_y2,Split_y3]);
 x_edge = -gridx*unit_mm/2;
 y_edge = -gridy*unit_mm/2;
+// A divider within reach of the tongue (or on the seam) would stand in the way of the slide-down. Such a seam is
+// moved to the divider's face so that one part owns the whole divider (a shift of at most a few mm).
+// The compartment's rounded vertical corners (radius r_f2) are solid too: at the tongue's distance from the wall
+// (y_t, from the stock wall face) the corner fillet reaches corner_clear along the seam direction, so the seam goes that much further.
+y_t = max(yp0_wall + jc - d_wall, 0);
+corner_clear = y_t >= r_f2 ? 0 : r_f2 - sqrt(r_f2*r_f2 - (r_f2 - y_t)*(r_f2 - y_t));
+function nudge_seam(sw, divs) =
+    let(hit = [for (d = divs) if (d - div_eff/2 < sw + Joint_depth + jc + 1.5 && d + div_eff/2 > sw - 0.01) d])
+    len(hit) == 0 ? sw : hit[0] + div_eff/2 + corner_clear + 0.3;
+cuts_x = [for (c = cuts_x_raw) nudge_seam(x_edge + c, divs_x) - x_edge];
+cuts_y = [for (c = cuts_y_raw) nudge_seam(y_edge + c, divs_y) - y_edge];
 // region boundaries in world coordinates (outer entries reach past the bin)
 bnd_x = concat([x_edge-10], [for (c=cuts_x) x_edge+c], [-x_edge+10]);
 bnd_y = concat([y_edge-10], [for (c=cuts_y) y_edge+c], [-y_edge+10]);
@@ -269,6 +359,8 @@ assert(len([for (c=cuts_y) if (c >= gridy*unit_mm - 1) 1]) == 0, "A Split_y posi
 
 if (Split_mode != "Off") {
     echo(str("Split into ", nx, " x ", ny, " = ", nx*ny, " part(s); X cuts at ", cuts_x, " mm, Y cuts at ", cuts_y, " mm"));
+    if (cuts_x != cuts_x_raw || cuts_y != cuts_y_raw)
+        echo(str("NOTE: a seam was moved just past a divider so the tongue can slide down clear of it and of the rounded corner. Requested X ", cuts_x_raw, ", Y ", cuts_y_raw, "; used X ", cuts_x, ", Y ", cuts_y, " (mm from the low edge)."));
     for (j=[0:ny-1], i=[0:nx-1]) {
         w = ext_hi(bnd_x,i,nx,bin_lx) - ext_lo(bnd_x,i,bin_lx);
         d = ext_hi(bnd_y,j,ny,bin_ly) - ext_lo(bnd_y,j,bin_ly);
@@ -276,17 +368,203 @@ if (Split_mode != "Off") {
     }
 }
 
+// ===== Seam joints ===== //
+// All sizes derived here. Local frame at a seam: u (x) = across the seam towards the higher part,
+// v (y) = along the seam, which is the direction across the wall thickness.
+dt_neck = Joint_neck;
+joint_taper = Joint_depth*tan(Joint_angle);      // how much wider the dovetail gets towards its tip, per side
+dt_tip = Joint_neck + 2*joint_taper;            // dovetail width at the tip
+key_w = dt_tip + 2*Key_overhang;                // key width
+pocket_w = key_w + 2*jc;                        // pocket width across the wall
+pad = Joint_depth + jc + Joint_side_wall;       // half length of a bulge along the seam
+// Stacking lip geometry (from upstream): the support under the lip slopes at 45 degrees down to
+// min_y below the top of the wall. At distance y from the outer face its underside is at bin_h + lip_min_y + y.
+lip_min_y = min([for (p = STACKING_LIP) p.y]);
+lip_tip_y = STACKING_LIP_SIZE.x;
+z_pf = BASE_HEIGHT + Joint_floor;               // pocket floor
+// While being lowered, the tongue starts with its bottom at the pocket mouth, i.e. its top is a tongue
+// height above it. That position must stay below the lip support above the pocket.
+z_start_limit = yp0_wall < lip_tip_y ? bin_h + lip_min_y + yp0_wall - Slide_margin : bin_h + 100;
+// Label tabs (on the back wall of a compartment) overhang the pocket as a wedge. Its underside rises at
+// the slope of TAB_POLYGON from TAB_SIZE.y below the top of the cavity, measured from the stock wall's inner face.
+tab_slope = TAB_POLYGON[3].y / TAB_POLYGON[3].x;
+z_tab_limit = bin_h - STACKING_LIP_SUPPORT_HEIGHT - TAB_SIZE.y + tab_slope*(yp0_wall + jc - d_wall) - Slide_margin;
+// Does any label tab overlap the x range [xa, xb] along the back wall?
+function tab_in_range(xa, xb) =
+    style_tab == 5 || cut_cylinders ? false :
+    len([for (i=[0:max(divx,1)-1])
+        let(w = infill.x/max(divx,1), e0 = -infill.x/2 + i*w, cw = w - div_stock,
+            st = style_tab == 1 ? (i == 0 ? 2 : i == max(divx,1)-1 ? 4 : 3) : style_tab,
+            tw = style_tab == 0 ? cw : min(TAB_WIDTH_NOMINAL, cw),
+            lo = st == 2 ? e0 + div_stock/2 : st == 4 ? e0 + w - div_stock/2 - tw : e0 + w/2 - tw/2)
+        if ((place_tab == 0 || i == 0) && xb + 1 > lo && xa - 1 < lo + tw) 1]) > 0;
+// Joint height for a joint type: 0 = low wall, 1 = high wall, 2 = divider; tab_hit = a tab overhangs it.
+function joint_top(tab_hit) =
+    let(lim = (tab_hit && Joint_check_tabs) ? min(z_start_limit, z_tab_limit) : z_start_limit,
+        hmax = min(z_liner_top - z_pf, (lim - z_pf)/2),
+        h = Joint_height > 0 ? min(Joint_height, hmax) : hmax)
+    z_pf + h;
+z_jt = joint_top(false);                        // lip-limited joint top (low wall, dividers)
+z_jt_tab = joint_top(true);                     // joint top under a label tab
+joint_inward = yp0_wall - wall_eff + pocket_w + Joint_side_wall + Joint_inward_extra;   // bulge depth beyond the wall
+
+assert(z_jt - z_pf >= Key_height + 3, str("Bin too short for the joint: tongue height ", z_jt - z_pf, " mm is less than Key_height + 3. Lower Key_height or use a taller bin."));
+assert(Joint_outward <= 0.25, "Joint_outward must be at most 0.25 mm.");
+if (Split_mode != "Off")
+    echo(str("Seam joint: tongue ", z_jt - z_pf, " mm tall (z ", z_pf, " to ", z_jt, "), ",
+             (style_tab != 5 && !cut_cylinders && Joint_check_tabs) ? str("under a label tab ", z_jt_tab - z_pf, " mm, ") : "",
+             "key ", key_w, " wide, pocket ", pocket_w, " wide. Bulge reaches ", joint_inward,
+             " mm into the interior beyond the wall (", wall_eff, " mm). Play along the seam: ", Joint_clearance/tan(Joint_angle), " mm."));
+
+
+// A joint is [pocket centre v, bulge v0, bulge v1, chamfer at v0, chamfer at v1, joint top z].
+// zc = height to which the pocket is cut: through the scoop where one overhangs it, else just above the joint top.
+function wall_joint_lo(L, zj, zc) =
+    let(ps = -L/2 + yp0_wall, v1 = ps + pocket_w + Joint_side_wall + Joint_inward_extra)
+    [ps + pocket_w/2, -L/2 - Joint_outward, v1, min(Joint_chamfer, max(Joint_outward, 0.001)), Joint_chamfer, zj, zc];
+function wall_joint_hi(L, zj, zc) =
+    let(ps = L/2 - yp0_wall - pocket_w, v0 = ps - Joint_side_wall - Joint_inward_extra)
+    [ps + pocket_w/2, v0, L/2 + Joint_outward, Joint_chamfer, min(Joint_chamfer, max(Joint_outward, 0.001)), zj, zc];
+function div_joint(d, zj, zc) =
+    let(ps = d - div_eff/2 + max(div_eff, Joint_side_wall), v1 = ps + pocket_w + Joint_side_wall + Joint_inward_extra)
+    [ps + pocket_w/2, d - div_eff/2, v1, 0.001, Joint_chamfer, zj, zc];
+// Joints for one seam segment (one part's edge). lo/hi = segment bounds along the seam, first/last = it
+// contains the bin's low/high outer wall, L = bin size along the seam, divs = divider lines crossing it,
+// tab_hit = a label tab overhangs the high wall's joint (only possible on a seam that crosses the back wall).
+// All tongues of a part go in together, so every joint on the segment gets the same height: the lower one when a tab overhangs.
+// ty = distance of a Y seam from the front face of the compartment it enters (-1 for an X seam): the scoop there
+// is the same for every joint on the seam. For an X seam the scoop only matters beside the low wall and dividers.
+function seam_joints(lo, hi, first, last, L, divs, tab_hit = false, ty = -1) =
+    let(zj = (last && tab_hit) ? z_jt_tab : z_jt,
+        zc = function(t) max(zj + 2, scoop_top(t) + 1),
+        tl = ty >= 0 ? ty : yp0_wall + jc - d_wall,
+        td = ty >= 0 ? ty : max(div_eff, Joint_side_wall) - div_eff + jc,
+        th = ty >= 0 ? ty : 1e9)
+    concat(
+    first ? [wall_joint_lo(L, zj, zc(tl))] : [],
+    Divider_joints ? [for (d = divs) let(j = div_joint(d, zj, zc(td)))
+        if (j[1] >= lo + 3 && j[2] <= hi - 3 && j[2] < L/2 - wall_eff - 3) j] : [],
+    last ? [wall_joint_hi(L, zj, zc(th))] : []);
+// Joints on the seam at world position s: an X seam (axis 0, plane x = s) for row cj, or a Y seam (axis 1) for column ci.
+function joints_x(s, cj) = seam_joints(bnd_y[cj], bnd_y[cj+1], cj == 0, cj == ny-1, bin_ly, divs_y,
+                                       tab_in_range(s - 1, s + Joint_depth + jc + 1));
+function joints_y(s, ci) = seam_joints(bnd_x[ci], bnd_x[ci+1], ci == 0, ci == nx-1, bin_lx, divs_x, false,
+                                       max(s - front_face(s, divs_y, -bin_ly/2 + d_wall), 0));
+
+// Bulge block around a joint (local frame, centred on the seam): chamfered, flat seam faces are made
+// by cropping to the part, so a bulge spans both sides of the seam.
+module joint_bulge(j) {
+    c0 = max(j[3], 0.001); c1 = max(j[4], 0.001); ct = max(min(Joint_chamfer, 1), 0.2);
+    z0 = BASE_HEIGHT - 0.5; z_jt = j[5];
+    P = [[-pad, j[1]+c0],[-pad+c0, j[1]],[pad-c0, j[1]],[pad, j[1]+c0],
+         [pad, j[2]-c1],[pad-c1, j[2]],[-pad+c1, j[2]],[-pad, j[2]-c1]];
+    hull() {
+        translate([0,0,z0]) linear_extrude(z_jt - ct - z0) polygon(P);
+        translate([0,0,z_jt - ct]) linear_extrude(ct) offset(delta=-ct) polygon(P);
+    }
+}
+module dovetail2d(c, nk, tp, depth) {
+    offset(delta=c) polygon([[-0.5,-nk/2],[0,-nk/2],[depth,-tp/2],[depth,tp/2],[0,nk/2],[-0.5,nk/2]]);
+}
+module key2d(c, kw, depth) {
+    offset(delta=c) translate([-0.5,-kw/2]) square([depth+0.5, kw]);
+}
+// Tongue (carried by the lower part), local frame with the pocket centre at v = 0.
+module joint_male(z_jt) {
+    translate([0,0,z_pf+jc]) linear_extrude(z_jt - Key_height - (z_pf+jc) + 0.01) dovetail2d(0, dt_neck, dt_tip, Joint_depth);
+    translate([0,0,z_jt-Key_height]) linear_extrude(Key_height) key2d(0, key_w, Joint_depth);
+}
+// Pocket (in the neighbouring part): open at the top, closed at the bottom.
+module joint_female(z_jt, z_cut) {
+    translate([0,0,z_pf]) linear_extrude(z_jt - Key_height - z_pf + 0.01) dovetail2d(jc, dt_neck, dt_tip, Joint_depth);
+    translate([0,0,z_jt-Key_height]) linear_extrude(z_cut - (z_jt - Key_height)) key2d(jc, key_w, Joint_depth);
+}
+// Floor key: dovetail prism set into the floor, same slide-down direction, flush with the floor top.
+fk_tip = Floor_key_width;
+fk_neck = Floor_key_width*0.6;
+z_fk0 = BASE_HEIGHT - Floor_key_depth;
+module floor_key_male() {
+    translate([0,0,z_fk0+jc]) linear_extrude(Floor_key_depth - jc) dovetail2d(0, fk_neck, fk_tip, Joint_depth);
+}
+module floor_key_female(z_cut) {
+    translate([0,0,z_fk0]) linear_extrude(z_cut - z_fk0) dovetail2d(jc, fk_neck, fk_tip, Joint_depth);
+}
+// Height to cut a floor key pocket to: through the scoop that overhangs it, else a little above the floor.
+function fk_cut_top(t) = max(z_fk0 + Floor_key_depth + 3, scoop_top(t) + 1);
+// Grid-cell centres along a seam segment that are clear of bulges, dividers and crossing seams.
+function floor_keys(lo, hi, first, last, L, ncell, divs, joints) =
+    let(c0 = -L/2 - 0.25,   // low edge of the cell grid along the seam
+        ok = [for (k=[0:ncell-1]) let(c = c0 + (k+0.5)*unit_mm)
+            if (c - fk_tip/2 >= lo + 3 && c + fk_tip/2 <= hi - 3
+                && len([for (j = joints) if (c + fk_tip/2 + 2 > j[1] && c - fk_tip/2 - 2 < j[2]) 1]) == 0
+                && len([for (d = divs) if (abs(c - d) < div_eff/2 + fk_tip/2 + 2) 1]) == 0) c],
+        m = len(ok), n = min(Floor_key_count, m))
+    n == 0 ? [] : [for (k=[0:n-1]) ok[floor((k+0.5)*m/n)]];
+
+// Place children in a seam frame: axis 0 = seam at x = s, axis 1 = seam at y = s (axes swapped).
+module at_seam(axis, s, v) {
+    if (axis == 0) translate([s, v, 0]) children();
+    else translate([0, s, 0]) multmatrix([[0,1,0,0],[1,0,0,0],[0,0,1,0],[0,0,0,1]]) translate([0, v, 0]) children();
+}
+
 // ----- one part of the split bin (ci = column, cj = row) -----
 module bin_part(ci, cj) {
     x0 = bnd_x[ci];  x1 = bnd_x[ci+1];
     y0 = bnd_y[cj];  y1 = bnd_y[cj+1];
-    intersection() {
-        bin_full();
-        translate([x0, y0, -1]) cube([x1-x0, y1-y0, 500]);
+    jxr = joints_x(x1, cj);  jxl = joints_x(x0, cj);   // joints on the X seams at this part's high / low x side
+    jyt = joints_y(y1, ci);  jyb = joints_y(y0, ci);   // joints on the Y seams at this part's high / low y side
+    fxr = floor_keys(y0, y1, cj == 0, cj == ny-1, bin_ly, gridy, divs_y, jxr);
+    fxl = floor_keys(y0, y1, cj == 0, cj == ny-1, bin_ly, gridy, divs_y, jxl);
+    fyt = floor_keys(x0, x1, ci == 0, ci == nx-1, bin_lx, gridx, divs_x, jyt);
+    fyb = floor_keys(x0, x1, ci == 0, ci == nx-1, bin_lx, gridx, divs_x, jyb);
+    difference() {
+        union() {
+            intersection() {
+                union() {
+                    bin_full();
+                    // bulges on both sides of each seam; cropped to this part below
+                    if (ci < nx-1) for (j=jxr) at_seam(0, x1, 0) joint_bulge(j);
+                    if (ci > 0)    for (j=jxl) at_seam(0, x0, 0) joint_bulge(j);
+                    if (cj < ny-1) for (j=jyt) at_seam(1, y1, 0) joint_bulge(j);
+                    if (cj > 0)    for (j=jyb) at_seam(1, y0, 0) joint_bulge(j);
+                }
+                translate([x0, y0, -1]) cube([x1-x0, y1-y0, 500]);
+            }
+            // tongues reaching into the next part
+            if (ci < nx-1) for (j=jxr) at_seam(0, x1, j[0]) joint_male(j[5]);
+            if (cj < ny-1) for (j=jyt) at_seam(1, y1, j[0]) joint_male(j[5]);
+            if (ci < nx-1) for (v=fxr) at_seam(0, x1, v) floor_key_male();
+            if (cj < ny-1) for (v=fyt) at_seam(1, y1, v) floor_key_male();
+        }
+        // pockets for the previous part's tongues
+        if (ci > 0) for (j=jxl) at_seam(0, x0, j[0]) joint_female(j[5], j[6]);
+        if (cj > 0) for (j=jyb) at_seam(1, y0, j[0]) joint_female(j[5], j[6]);
+        if (ci > 0) for (v=fxl) at_seam(0, x0, v) floor_key_female(fk_cut_top(v - fk_tip/2 - front_face(v, divs_y, -bin_ly/2 + d_wall)));
+        if (cj > 0) for (v=fyb) at_seam(1, y0, v) floor_key_female(fk_cut_top(max(y0 - front_face(y0, divs_y, -bin_ly/2 + d_wall), 0)));
     }
 }
 
-if (Split_mode == "Off" || Part_to_render == 0) {
+// Test piece: the two halves at the first seam, cropped to a short stretch along the wall, laid side by side for printing.
+module test_half(ci, cj, lo_side) {
+    sx = nx > 1;                       // use the first X seam if there is one, else the first Y seam
+    seam = sx ? bnd_x[1] : bnd_y[1];
+    depth = Test_piece_depth > 0 ? Test_piece_depth : joint_inward + wall_eff + Joint_outward + 6;
+    a = lo_side ? seam - Test_piece_length : seam;
+    b = lo_side ? seam + Joint_depth + 0.01 : seam + Test_piece_length;
+    intersection() {
+        bin_part(ci, cj);
+        if (sx) translate([a, -bin_ly/2 - 2, -1]) cube([b-a, depth + 2, max(z_jt, z_jt_tab) + 4]);
+        else    translate([-bin_lx/2 - 2, a, -1]) cube([depth + 2, b-a, max(z_jt, z_jt_tab) + 4]);
+    }
+}
+
+if (Joint_test_piece) {
+    assert(Split_mode != "Off" && (nx > 1 || ny > 1), "Joint_test_piece needs a split: set Split_mode to Auto or Manual and make sure at least one seam exists.");
+    // the two halves next to each other, with a gap
+    test_half(0, 0, true);
+    if (nx > 1) translate([Explode_gap + Test_piece_length + Joint_depth, 0, 0]) test_half(1, 0, false);
+    else translate([0, Explode_gap + Test_piece_length + Joint_depth, 0]) test_half(0, 1, false);
+} else if (Split_mode == "Off" || Part_to_render == 0) {
     bin_full();
 } else if (Part_to_render < 0) {
     for (j=[0:ny-1], i=[0:nx-1]) translate([i*Explode_gap, j*Explode_gap, 0]) color(((i+j)%2==0) ? "tomato" : "steelblue") bin_part(i, j);
