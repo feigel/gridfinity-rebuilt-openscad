@@ -153,6 +153,26 @@
             "style_hole": "0",
             "style_lip": "0",
             "style_tab": "5"
+        },
+        "2x10x8U split (6mm nozzle)": {
+            "gridx": "2",
+            "gridy": "10",
+            "gridz": "8",
+            "divx": "1",
+            "divy": "1",
+            "style_tab": "5",
+            "Wall_thickness": "2",
+            "Split_mode": "Auto",
+            "Build_plate_x": "256",
+            "Build_plate_y": "256",
+            "Part_to_render": "-1",
+            "Explode_gap": "6",
+            "Line_width": "0.62",
+            "Joint_clearance": "0.3",
+            "Joint_angle": "15",
+            "Joint_depth": "4",
+            "Floor_key_count": "2",
+            "Joint_test_piece": "false"
         }
     }
 }
