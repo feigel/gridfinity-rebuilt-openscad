@@ -206,6 +206,12 @@ Floor_key_depth = 4; // [2:0.5:6]
 // Width of the floor key at its tip (mm).
 Floor_key_width = 10; // [4:0.5:24]
 
+/* [Slicer modifier for the joints] */
+// What to render. "Bin" = the bin / parts. "Joint modifier" = only boxes around the joints of the part chosen by Part_to_render (1..n), placed exactly where that part sits. Export it as its own STL and add it in OrcaSlicer as a MODIFIER on that part (right click the part > Add modifier > Load...), then give the modifier its own slower wall speeds. Printing the joints slowly makes them fit like a short test print.
+Output = "Bin"; // [Bin, Joint modifier]
+// Extra margin around the joint in the modifier (mm).
+Modifier_margin = 1.5; // [0:0.5:6]
+
 /* [Joint test piece] */
 // Render only a small test pair (wall ends at the first seam) instead of the bin. Print it to check the fit in a few minutes before committing to a long print.
 Joint_test_piece = false;
@@ -547,6 +553,29 @@ module bin_part(ci, cj) {
     }
 }
 
+// Boxes around the joints of one part (see Output = "Joint modifier"). Same frames as bin_part.
+module part_modifier(ci, cj) {
+    x0 = bnd_x[ci];  x1 = bnd_x[ci+1];
+    y0 = bnd_y[cj];  y1 = bnd_y[cj+1];
+    m = Modifier_margin;
+    jxr = joints_x(x1, cj);  jxl = joints_x(x0, cj);
+    jyt = joints_y(y1, ci);  jyb = joints_y(y0, ci);
+    fxr = floor_keys(y0, y1, cj == 0, cj == ny-1, bin_ly, gridy, divs_y, jxr);
+    fxl = floor_keys(y0, y1, cj == 0, cj == ny-1, bin_ly, gridy, divs_y, jxl);
+    fyt = floor_keys(x0, x1, ci == 0, ci == nx-1, bin_lx, gridx, divs_x, jyt);
+    fyb = floor_keys(x0, x1, ci == 0, ci == nx-1, bin_lx, gridx, divs_x, jyb);
+    module wall_box(j) translate([-pad-m, j[1]-m, 0]) cube([2*pad+2*m, j[2]-j[1]+2*m, j[5]+m]);
+    module key_box() translate([-pad-m, -fk_tip/2-m, 0]) cube([2*pad+2*m, fk_tip+2*m, BASE_HEIGHT+m]);
+    if (ci < nx-1) for (j=jxr) at_seam(0, x1, 0) wall_box(j);
+    if (ci > 0)    for (j=jxl) at_seam(0, x0, 0) wall_box(j);
+    if (cj < ny-1) for (j=jyt) at_seam(1, y1, 0) wall_box(j);
+    if (cj > 0)    for (j=jyb) at_seam(1, y0, 0) wall_box(j);
+    if (ci < nx-1) for (v=fxr) at_seam(0, x1, v) key_box();
+    if (ci > 0)    for (v=fxl) at_seam(0, x0, v) key_box();
+    if (cj < ny-1) for (v=fyt) at_seam(1, y1, v) key_box();
+    if (cj > 0)    for (v=fyb) at_seam(1, y0, v) key_box();
+}
+
 // Test piece: the two halves at the first seam, cropped to a short stretch along the wall, laid side by side for printing.
 module test_half(ci, cj, lo_side) {
     sx = nx > 1;                       // use the first X seam if there is one, else the first Y seam
@@ -567,6 +596,13 @@ if (Joint_test_piece) {
     test_half(0, 0, true);
     if (nx > 1) translate([Explode_gap + Test_piece_length + Joint_depth, 0, 0]) test_half(1, 0, false);
     else translate([0, Explode_gap + Test_piece_length + Joint_depth, 0]) test_half(0, 1, false);
+} else if (Output == "Joint modifier") {
+    assert(Split_mode != "Off" && Part_to_render > 0 && Part_to_render <= nx*ny, "Output = Joint modifier needs Split_mode Auto/Manual and Part_to_render set to one part (1 to the number of parts).");
+    for (j=[0:ny-1], i=[0:nx-1]) if (j*nx+i+1 == Part_to_render) {
+        cx = (ext_lo(bnd_x,i,bin_lx) + ext_hi(bnd_x,i,nx,bin_lx))/2;
+        cy = (ext_lo(bnd_y,j,bin_ly) + ext_hi(bnd_y,j,ny,bin_ly))/2;
+        translate([-cx, -cy, 0]) part_modifier(i, j);
+    }
 } else if (Split_mode == "Off" || Part_to_render == 0) {
     bin_full();
 } else if (Part_to_render < 0) {
