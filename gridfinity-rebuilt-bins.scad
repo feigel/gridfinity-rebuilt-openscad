@@ -27,6 +27,8 @@
    45 degree ramp underneath, so it prints without supports; the other part has the matching notch. The interior stays open, the outer half
    of the wall and the stacking lip are plain flat cuts, and the tab starts below the lip so it can be lowered Lap_drop mm into place.
    Thinner walls automatically get a plain flat seam (see the log).
+   The wall is shared in whole print lines (Line_width): the free-standing tab gets the larger share (two lines on a 2 mm wall) and the
+   neighbouring part keeps a one-line skin, so the slicer prints full beads instead of one thin fin (override with Lap_skin).
  - Correction: the stock outer wall under the lip is 1.25 mm (stock_wall), not d_wall = 0.95 mm. Walls of 1.25 mm and thicker and every unsplit
    bin are unchanged; only splits made with the stock wall (Wall_thickness 0) shift slightly.
  - Optional floor keys (Floor_key_count): dovetail tongues set flush into the floor, sliding down like the wall joints.
@@ -222,6 +224,8 @@ Floor_key_width = 10; // [4:0.5:24]
 Lap_seam = false;
 // Length of the overlap along the wall (mm). A 45 degree ramp under the tab keeps it printable without supports, so it is limited by the wall height (the log shows the length actually used).
 Lap_length = 20; // [6:1:60]
+// Thickness of the outer skin that the higher part keeps (mm). 0 = automatic: a whole number of line widths (Line_width), leaving the free-standing tab on the other part the larger share, so it is printed as two or more full beads instead of one thin fin.
+Lap_skin = 0; // [0:0.05:3]
 // Gap between the two halves of the lap for the glue (mm), on every face.
 Lap_clearance = 0.15; // [0.05:0.05:0.4]
 // How far the lower part is lowered into place (mm). The tab has to start below the stacking lip of the neighbouring part, so a bigger drop makes the tab a little less tall. With floor keys it is at least Floor_key_depth + 1.
@@ -368,7 +372,10 @@ lap_L = min(Lap_length, lap_Lmax);
 lap_why = Split_mode == "Off" ? "no split" : Wall_joints ? "Wall_joints is on (turn it off)" : wall_eff < Lap_min_wall - 0.001 ? str("wall ", wall_eff, " mm is thinner than Lap_min_wall ", Lap_min_wall) : lap_L < 4 ? "the bin is too short" : "";
 lap_on = Lap_seam && lap_why == "";
 lap_ext = lap_on ? lap_L : 0;                                // how far the tab of the lower part reaches over the higher one
-lap_Dn = max(wall_eff/2 - Lap_clearance/2, d_wall + 0.02);   // depth (from the outer face) to which the higher part keeps its wall
+lap_avail = wall_eff - Lap_clearance;                        // wall thickness shared by skin and tab
+lap_beads = lap_avail/Line_width;                            // how many print lines fit
+lap_skin_auto = max(1, floor(lap_beads/2 + 0.001))*Line_width;   // whole lines for the skin, the rest (the more fragile free tab) is larger
+lap_Dn = Lap_skin > 0 ? min(Lap_skin, lap_avail - 0.5) : min(lap_skin_auto, lap_avail - 0.5);   // depth (from the outer face) to which the higher part keeps its wall
 lap_Dt = lap_Dn + Lap_clearance;                             // depth at which the tab of the lower part starts
 fk_edge = lap_on ? max(3, wall_eff + 1) : 3;                 // floor keys stay clear of the wall ends
 
@@ -470,7 +477,7 @@ if (Split_mode != "Off" && !Wall_joints)
     echo(str("Wall joints OFF: seams are flat along the walls", Floor_key_count > 0 ? str(", joined by up to ", Floor_key_count, " floor key(s) per seam. Glue the seam along the walls.") : ". No floor keys either, so glue the whole seam."));
 if (Split_mode != "Off" && Lap_seam)
     echo(lap_on ? str("Lap seam ON: ", lap_L, " mm long", lap_L < Lap_length ? str(" (limited from ", Lap_length, " by the bin height)") : "", ", tab top at z ", lap_tt, " so it can be lowered ", lap_D, " mm into place",
-                      ", wall ", wall_eff, " mm: the higher part keeps ", lap_Dn, " mm of the outer wall, the tab on the lower part is ", wall_eff - lap_Dt, " mm thick, glue gap ", Lap_clearance, " mm. Each lower part is up to ", lap_L, " mm longer.")
+                      ", wall ", wall_eff, " mm: the higher part keeps ", lap_Dn, " mm of the outer wall, the tab on the lower part is ", wall_eff - lap_Dt, " mm thick (about ", (wall_eff - lap_Dt)/Line_width, " print lines; skin ", lap_Dn/Line_width, "), glue gap ", Lap_clearance, " mm. Each lower part is up to ", lap_L, " mm longer.")
                 : str("Lap seam NOT applied: ", lap_why, "."));
 if (Split_mode != "Off" && Wall_joints)
     echo(str("Seam joint: tongue ", z_jt - z_pf, " mm tall (z ", z_pf, " to ", z_jt, "), ",
