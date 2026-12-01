@@ -29,6 +29,10 @@
    Thinner walls automatically get a plain flat seam (see the log).
    The wall is shared in whole print lines (Line_width): the free-standing tab gets the larger share (two lines on a 2 mm wall) and the
    neighbouring part keeps a one-line skin, so the slicer prints full beads instead of one thin fin (override with Lap_skin).
+   Lap_gusset (default off): a short chamfered thickening on the cavity side of the tab root, so the root is thicker than the wall itself
+   (about 2.0 to 2.8 mm of plastic in the slice for a 1 mm gusset, against 0.8 to 1.1 mm without). It intrudes Lap_gusset mm into the interior
+   at the long wall ends only, trims the neighbouring part to match, stays below a label tab, and moves a seam that would meet a divider.
+   Cost: the slicer orders the wall loops around it less efficiently (about +7 minutes on a 2.6 hour part).
  - Correction: the stock outer wall under the lip is 1.25 mm (stock_wall), not d_wall = 0.95 mm. Walls of 1.25 mm and thicker and every unsplit
    bin are unchanged; only splits made with the stock wall (Wall_thickness 0) shift slightly.
  - Optional floor keys (Floor_key_count): dovetail tongues set flush into the floor, sliding down like the wall joints.
@@ -230,6 +234,10 @@ Lap_skin = 0; // [0:0.05:3]
 Lap_clearance = 0.15; // [0.05:0.05:0.4]
 // How far the lower part is lowered into place (mm). The tab has to start below the stacking lip of the neighbouring part, so a bigger drop makes the tab a little less tall. With floor keys it is at least Floor_key_depth + 1.
 Lap_drop = 5; // [2:0.5:12]
+// Gusset: extra thickness on the CAVITY side of the tab root (mm, 0 = off). A short bump on the inner face of the wall where the free tab leaves the wall, chamfered at both ends, with the same 45 degree underside as the tab. It makes the root of the tab thicker so it cannot be bent off. It intrudes this far into the interior, at the two long walls of each seam only. The neighbouring part is trimmed to match (Lap_clearance gap), and a seam that would meet a divider is moved just past it.
+Lap_gusset = 0; // [0:0.1:2]
+// Length of the gusset along the seam at full thickness (mm), centred on the seam; a chamfer of the same size as the thickness is added at each end.
+Lap_gusset_length = 8; // [2:1:20]
 // Walls thinner than this get a plain flat seam instead (each half of the lap would be too thin to print). 1.5 mm walls are marginal.
 Lap_min_wall = 2; // [1:0.1:4]
 
@@ -378,6 +386,16 @@ lap_skin_auto = max(1, floor(lap_beads/2 + 0.001))*Line_width;   // whole lines 
 lap_Dn = Lap_skin > 0 ? min(Lap_skin, lap_avail - 0.5) : min(lap_skin_auto, lap_avail - 0.5);   // depth (from the outer face) to which the higher part keeps its wall
 lap_Dt = lap_Dn + Lap_clearance;                             // depth at which the tab of the lower part starts
 fk_edge = lap_on ? max(3, wall_eff + 1) : 3;                 // floor keys stay clear of the wall ends
+// Gusset on the cavity side of the tab root (see Lap_gusset)
+gus_t = lap_on ? Lap_gusset : 0;
+gus_on = gus_t > 0;
+gus_half = Lap_gusset_length/2;
+gus_reach = gus_on ? gus_half + gus_t : 0;                   // how far it reaches past the seam plane
+gus_corner = (gus_on && gus_t < r_f2) ? r_f2 - sqrt(r_f2*r_f2 - (r_f2 - gus_t)*(r_f2 - gus_t)) : 0;   // compartment corner fillet at that depth
+// a label tab on the back wall sits above this height at the wall face; the gusset is lowered in from lap_D above, so its
+// top must stay that far below the tab's underside
+gus_tab_z = bin_h - STACKING_LIP_SUPPORT_HEIGHT - TAB_SIZE.y - lap_D - 0.3;
+function gus_top(tab_hit) = tab_hit ? min(lap_tt, gus_tab_z) : lap_tt;
 
 // ----- split positions (mm from the low edge of the bin) -----
 seam_extra = (Wall_joints || Floor_key_count > 0) ? Joint_depth : 0;   // how far a part sticks out past its seam (the tongue)
@@ -400,10 +418,10 @@ y_edge = -gridy*unit_mm/2;
 y_t = max(yp0_wall + jc - d_wall, 0);
 corner_clear = y_t >= r_f2 ? 0 : r_f2 - sqrt(r_f2*r_f2 - (r_f2 - y_t)*(r_f2 - y_t));
 // Without wall joints only a floor key pocket (or nothing) reaches into the next part, so the reach is shorter.
-nudge_reach = Wall_joints ? Joint_depth + jc + 1.5 : (Floor_key_count > 0 ? Joint_depth + jc + 0.5 : 0);
+nudge_reach = max(Wall_joints ? Joint_depth + jc + 1.5 : (Floor_key_count > 0 ? Joint_depth + jc + 0.5 : 0), gus_on ? gus_reach + 0.5 : 0);
 function nudge_seam(sw, divs) =
     let(hit = [for (d = divs) if (d - div_eff/2 < sw + nudge_reach && d + div_eff/2 > sw - 0.01) d])
-    len(hit) == 0 ? sw : hit[0] + div_eff/2 + (Wall_joints ? corner_clear + 0.3 : 0.1);
+    len(hit) == 0 ? sw : hit[0] + div_eff/2 + (Wall_joints ? corner_clear + 0.3 : (gus_on ? gus_corner + 0.3 : 0.1));
 cuts_x = [for (c = cuts_x_raw) nudge_seam(x_edge + c, divs_x) - x_edge];
 cuts_y = [for (c = cuts_y_raw) nudge_seam(y_edge + c, divs_y) - y_edge];
 // region boundaries in world coordinates (outer entries reach past the bin)
@@ -479,6 +497,9 @@ if (Split_mode != "Off" && Lap_seam)
     echo(lap_on ? str("Lap seam ON: ", lap_L, " mm long", lap_L < Lap_length ? str(" (limited from ", Lap_length, " by the bin height)") : "", ", tab top at z ", lap_tt, " so it can be lowered ", lap_D, " mm into place",
                       ", wall ", wall_eff, " mm: the higher part keeps ", lap_Dn, " mm of the outer wall, the tab on the lower part is ", wall_eff - lap_Dt, " mm thick (about ", (wall_eff - lap_Dt)/Line_width, " print lines; skin ", lap_Dn/Line_width, "), glue gap ", Lap_clearance, " mm. Each lower part is up to ", lap_L, " mm longer.")
                 : str("Lap seam NOT applied: ", lap_why, "."));
+if (Split_mode != "Off" && Lap_gusset > 0)
+    echo(gus_on ? str("Lap gusset ON: ", gus_t, " mm into the cavity, ", Lap_gusset_length, " mm long plus ", gus_t, " mm chamfers, tab root becomes about ", wall_eff - lap_Dt + gus_t, " mm thick (", (wall_eff - lap_Dt + gus_t)/Line_width, " print lines).")
+                      : "Lap gusset NOT applied: the lap seam is not active.");
 if (Split_mode != "Off" && Wall_joints)
     echo(str("Seam joint: tongue ", z_jt - z_pf, " mm tall (z ", z_pf, " to ", z_jt, "), ",
              (style_tab != 5 && !cut_cylinders && Joint_check_tabs) ? str("under a label tab ", z_jt_tab - z_pf, " mm, ") : "",
@@ -594,6 +615,24 @@ module lap_notch_region(Lb, first, last) {
     if (first) lap_prism(pts, -Lb/2 + lap_Dn, -Lb/2 + wall_eff + 0.02);
 }
 
+// Gusset in a local frame: u across the seam, w = distance into the cavity from the wall's inner face, z up.
+// c = 0 gives the gusset; c = Lap_clearance gives the matching trim of the neighbouring part.
+module lap_gusset_local(c, gz) {
+    t = gus_t;
+    plan = [[-gus_half - t, -0.05], [-gus_half, t], [gus_half, t], [gus_half + t, -0.05]];
+    prof = [[-60, BASE_HEIGHT - 0.02], [-0.02, BASE_HEIGHT - 0.02], [-0.02, BASE_HEIGHT + lap_k - 0.02],
+            [60, BASE_HEIGHT + lap_k + 60], [60, gz], [-60, gz]];
+    intersection() {
+        translate([0, 0, -1]) linear_extrude(200) offset(delta = c) polygon(plan);
+        translate([0, t + 2 + c, 0]) rotate([90, 0, 0]) linear_extrude(t + 3 + 2*c) offset(delta = c) polygon(prof);
+    }
+}
+// Both wall ends of one seam; gz_last = top of the gusset on the high wall (lower under a label tab).
+module lap_gusset(Lb, first, last, c, gz_last) {
+    if (last)  translate([0, Lb/2 - wall_eff, 0]) mirror([0, 1, 0]) lap_gusset_local(c, gz_last);
+    if (first) translate([0, -Lb/2 + wall_eff, 0]) lap_gusset_local(c, lap_tt);
+}
+
 // ----- one part of the split bin (ci = column, cj = row) -----
 module bin_part(ci, cj) {
     x0 = bnd_x[ci];  x1 = bnd_x[ci+1];
@@ -622,6 +661,9 @@ module bin_part(ci, cj) {
                     if (lap_on && cj < ny-1) at_seam(1, y1, 0) lap_tab_region(bin_lx, ci == 0, ci == nx-1);
                 }
             }
+            // gussets: thicken the root of this part's lap tabs on the cavity side
+            if (gus_on && ci < nx-1) at_seam(0, x1, 0) lap_gusset(bin_ly, cj == 0, cj == ny-1, 0, gus_top(tab_in_range(x1 - gus_reach, x1 + gus_reach)));
+            if (gus_on && cj < ny-1) at_seam(1, y1, 0) lap_gusset(bin_lx, ci == 0, ci == nx-1, 0, lap_tt);
             // tongues reaching into the next part
             if (ci < nx-1) for (j=jxr) at_seam(0, x1, j[0]) joint_male(j[5]);
             if (cj < ny-1) for (j=jyt) at_seam(1, y1, j[0]) joint_male(j[5]);
@@ -631,6 +673,9 @@ module bin_part(ci, cj) {
         // lap notches: the inner half of the wall ends, where the previous part's tab lies
         if (lap_on && ci > 0) at_seam(0, x0, 0) lap_notch_region(bin_ly, cj == 0, cj == ny-1);
         if (lap_on && cj > 0) at_seam(1, y0, 0) lap_notch_region(bin_lx, ci == 0, ci == nx-1);
+        // trim for the previous part's gussets
+        if (gus_on && ci > 0) at_seam(0, x0, 0) lap_gusset(bin_ly, cj == 0, cj == ny-1, Lap_clearance, gus_top(tab_in_range(x0 - gus_reach, x0 + gus_reach)));
+        if (gus_on && cj > 0) at_seam(1, y0, 0) lap_gusset(bin_lx, ci == 0, ci == nx-1, Lap_clearance, lap_tt);
         // pockets for the previous part's tongues
         if (ci > 0) for (j=jxl) at_seam(0, x0, j[0]) joint_female(j[5], j[6]);
         if (cj > 0) for (j=jyb) at_seam(1, y0, j[0]) joint_female(j[5], j[6]);
