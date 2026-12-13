@@ -30,7 +30,7 @@ The project can also be found on [Printables](https://www.printables.com/model/2
 
 ## Added Features
 
-Modifications by Jeff Feige + claude-sonnet-5-5 (baseplate: 2026-09-17 to 09-19; bins: 2026-11-28 to 11-29). Items marked **NEW** were added in this fork; the rest are from the original project. Details are in the MODIFICATIONS block at the top of each `.scad` file, and every edit has `.before-<name>-edit` / `.after-<name>-edit` snapshot files in this folder for rollback.
+Modifications by Jeff Feige + claude-sonnet-5-5 (baseplate: 2026-09-17 to 09-19; bins: 2026-11-28 to 2026-12-12). Items marked **NEW** were added in this fork; the rest are from the original project. Details are in the MODIFICATIONS block at the top of each `.scad` file, and every edit has `.before-<name>-edit` / `.after-<name>-edit` snapshot files in this folder for rollback.
 
 ### Bins (`gridfinity-rebuilt-bins.scad`)
 - any size of bin (width/length/height)
@@ -46,12 +46,25 @@ Modifications by Jeff Feige + claude-sonnet-5-5 (baseplate: 2026-09-17 to 09-19;
   - **NEW:** configurable build plate size and margin (`Build_plate_x/y`, `Plate_margin`) for different printers
   - **NEW:** auto-split on the grid lines into the fewest, most even parts
   - **NEW:** manual cut positions, up to 3 per axis, in grid units (fractions allowed, so cuts can fall between grid lines) or mm
-  - **NEW:** per-part output (`Part_to_render`): assembled, coloured preview with separation (`Explode_gap`), or one part ready to print; console reports part sizes and warns if one does not fit
-- **NEW: slide-together dovetail seam joint** with a rectangular key at the top (ledge/hard stop)
-  - **NEW:** joint built as a small chamfered bulge on the wall ends, using the 0.25 mm per-side gap outside and a little inside; the cavity stays open and the overall length is unchanged
-  - **NEW:** also placed at dividers that cross a seam
-  - **NEW:** adjustable fit (`Joint_clearance`, `Joint_taper`, `Key_height`, `Key_overhang`, `Joint_side_wall`, `Joint_chamfer`)
-- **NEW: optional floor keys** (`Floor_key_count`): dovetail tongues set flush into the floor for extra seam strength
+  - **NEW:** per-part output (`Part_to_render`): assembled, coloured preview with separation (`Explode_gap`), or one part ready to print; the log reports part sizes and warns if one does not fit
+  - **NEW:** a seam that would meet a divider or a rounded compartment corner is moved just past it (reported in the log)
+- **NEW: slide-down dovetail seam joint** (`Wall_joints`): the part with the tongue is lowered into its neighbour's pocket, and a wider key at the top rests on a ledge as a hard stop. It sits low in the wall, so the rim and stacking lip are untouched and bins stack flush
+  - **NEW:** sized from the nozzle line width (`Line_width`) and the flank angle (`Joint_angle`); the log prints the play along the seam. Fit is set with `Joint_clearance` and `Ledge_clearance` (the key does not hold the tongue half up)
+  - **NEW:** the tongue height is computed so it clears the stacking lip (from upstream's lip geometry) and any label tab while it is lowered; pockets are cut up through scoops
+  - **NEW:** also placed beside dividers that cross a seam (`Divider_joints`)
+  - **NEW:** small chamfered bulge on the cavity side of the wall (`Joint_outward`, `Joint_inward_extra`, `Joint_chamfer`): about 7 mm into the interior with the defaults
+- **NEW: optional floor keys** (`Floor_key_count`, `Floor_key_depth`, `Floor_key_width`): dovetail tongues set flush into the floor, sliding down like the wall joints. Can be used with the wall joints, alone, or not at all
+- **NEW: glued lap seam** (`Lap_seam`, with `Wall_joints` off): a half-lap along the outer walls that keeps the whole interior open. The inner half of each wall end overlaps the neighbouring part; the tab has a 45 degree ramp underneath so it prints without supports
+  - **NEW:** `Lap_length`, `Lap_clearance` (glue gap), `Lap_drop` (how far the part is lowered into place)
+  - **NEW:** `Lap_min_finger`: the slicer prints a finger thinner than about 1.0 mm (0.6 mm nozzle) as a separate loose bead that snaps off at the root. The skin and the tab share the wall equally so both stay continuous, and the log warns if the wall is too thin
+  - **NEW:** `Lap_local_wall` thickens the walls inward only around each seam, so the lap can have two full print lines per finger without thickening the whole bin. `Lap_local_wall_auto` sets it from the line width (2 lines per finger: 3.43 mm at 0.82 mm lines)
+  - **NEW:** optional `Lap_gusset` (thickening on the cavity side of the tab root) and `Lap_end_fillet` (45 degree chamfer where the skin meets the full wall)
+- **NEW: `Joint_test_piece`**: renders just the two halves of the first seam so the fit can be checked in minutes before a long print
+- **NEW: `Output = Joint modifier`**: boxes around each part's joints, to load as an OrcaSlicer modifier (not needed in the end: see below)
+
+Print-tested (Elegoo PLA, 0.6 mm nozzle, 0.82 mm lines): the slide-down wall joints and floor keys at 0.2 mm clearance, the lap seam on a test piece and on full parts, a global 2.2 mm wall for the lap, and a 2.0 mm wall with a 3.43 mm local wall (a very strong glued seam). Only checked in OpenSCAD and the slicer so far: the joint modifier export, the gusset, the end fillet. Fit varied between filament rolls, so print the test piece first.
+
+Branch note: on branch `port-to-src-core` the bins file is built on upstream's new `src/core` structure. The baseplate file still uses the older root library and is unchanged from the version that was print-tested.
 
 ### Baseplates (`gridfinity-rebuilt-baseplate.scad`)
 - any size of baseplate; fit to drawer (`distancex/distancey`, `fitx/fity`)

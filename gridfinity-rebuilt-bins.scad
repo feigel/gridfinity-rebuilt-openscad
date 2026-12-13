@@ -41,6 +41,8 @@
    Lap_local_wall (default off): thickens the outer walls INWARD only around each lap seam (full thickness for the whole lap plus the gusset
    and 3 mm more, then a Lap_wall_taper long slope back to the bin's own wall), so the lap can have the 2.15 mm or more it needs for two
    continuous fingers while the rest of the bin keeps its normal wall. The lap, tab and gusset are sized for the local thickness.
+   Lap_local_wall_auto sets it from Line_width: 2 x Lap_finger_lines x Line_width + Lap_clearance (3.43 mm at 0.82 mm lines; print-tested as a
+   very strong glued seam).
    (Measured in Orca on a 2x10x10U part with a 2.0 mm wall: local 2.2 mm removed the separate skin bead in all 155 layers, adding 0.7 g and
    about 6 seconds, where a global 2.2 mm wall adds 6.4 g and 10 minutes.)
    Lap_end_fillet (default off): a 45 degree chamfer in plan at the inner corner where the thin skin of the higher part meets the full wall at
@@ -257,6 +259,10 @@ Lap_gusset_length = 8; // [2:1:20]
 Lap_end_fillet = 0; // [0:0.1:3]
 // Local wall thickness at the seams (mm, 0 = off). The outer walls are thickened INWARD to this total thickness only around each lap seam, so the rest of the bin keeps its Wall_thickness. Use it when the lap needs a thicker wall than you want everywhere: both fingers of the lap need about 1.0 mm (see Lap_min_finger), so a wall of at least 2 x 1.0 + Lap_clearance = 2.15 mm. The lap, the tab and the gusset are all sized for this local thickness. Ignored when it is not larger than the wall.
 Lap_local_wall = 0; // [0:0.05:4]
+// Set the local wall automatically from the nozzle line width: Lap_finger_lines print lines for the skin plus the same for the tab plus the glue gap (2 lines each at 0.82 mm lines and 0.15 gap = 3.43 mm, print-tested as a very strong glued seam). Used instead of Lap_local_wall; ignored when the bin's own wall is already thicker.
+Lap_local_wall_auto = false;
+// Print lines in each finger (skin and tab) when Lap_local_wall_auto is on.
+Lap_finger_lines = 2; // [1:1:4]
 // Length of the gentle slope at each end of the local thickening (mm). The thickening is full thickness over the whole lap plus a little more, then fades out over this length so there is no abrupt step on the inner face of the wall.
 Lap_wall_taper = 4; // [1:0.5:12]
 // Walls thinner than this get a plain flat seam instead (each half of the lap would be too thin to print). 1.5 mm walls are marginal.
@@ -392,7 +398,8 @@ divs_x = cut_cylinders ? [] : div_lines(divx, infill.x);   // run along y
 // place, like the floor-key tongues) reaches forward over the higher part by lap_L with a tab whose underside is a 45 degree
 // ramp, so it prints without supports and lands on the matching ramp in the notch of the higher part.
 lap_k = Lap_clearance*sqrt(2);                               // ramp offset giving a perpendicular gap of Lap_clearance
-lap_wall = Lap_local_wall > wall_eff + 0.01 ? Lap_local_wall : wall_eff;   // wall thickness at the lap (thicker than the bin's wall when Lap_local_wall is set)
+lap_local_req = Lap_local_wall_auto ? 2*Lap_finger_lines*Line_width + Lap_clearance : Lap_local_wall;
+lap_wall = lap_local_req > wall_eff + 0.01 ? lap_local_req : wall_eff;   // wall thickness at the lap (thicker than the bin's wall when Lap_local_wall is set)
 // The tab is lowered into the notch from above. Its top at the start must stay under the stacking-lip support of the
 // neighbouring part, whose underside rises 1:1 from bin_h + (lowest lip point) at the outer face.
 lap_D = Floor_key_count > 0 ? max(Lap_drop, Floor_key_depth + 1) : Lap_drop;
