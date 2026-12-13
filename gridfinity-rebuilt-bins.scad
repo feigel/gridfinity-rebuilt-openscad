@@ -33,6 +33,9 @@
    (about 2.0 to 2.8 mm of plastic in the slice for a 1 mm gusset, against 0.8 to 1.1 mm without). It intrudes Lap_gusset mm into the interior
    at the long wall ends only, trims the neighbouring part to match, stays below a label tab, and moves a seam that would meet a divider.
    Cost: the slicer orders the wall loops around it less efficiently (about +7 minutes on a 2.6 hour part).
+   Lap_end_fillet (default off): a 45 degree chamfer in plan at the inner corner where the thin skin of the higher part meets the full wall at
+   the end of the notch, with the tab tip on the other part trimmed to match. It replaces a sharp 90 degree step (where the slicer ends the
+   inner wall loop abruptly) with a gradual thickening, and adds no material to the cavity.
  - Correction: the stock outer wall under the lip is 1.25 mm (stock_wall), not d_wall = 0.95 mm. Walls of 1.25 mm and thicker and every unsplit
    bin are unchanged; only splits made with the stock wall (Wall_thickness 0) shift slightly.
  - Optional floor keys (Floor_key_count): dovetail tongues set flush into the floor, sliding down like the wall joints.
@@ -238,6 +241,8 @@ Lap_drop = 5; // [2:0.5:12]
 Lap_gusset = 0; // [0:0.1:2]
 // Length of the gusset along the seam at full thickness (mm), centred on the seam; a chamfer of the same size as the thickness is added at each end.
 Lap_gusset_length = 8; // [2:1:20]
+// End fillet (mm, 0 = off): rounds off the square inner corner where the thin outer skin of the HIGHER part runs into the full wall at the end of the notch. Without it the skin meets the wall at a sharp 90 degree step that is a weak, easily split point. The fillet is a 45 degree chamfer in plan, so the skin thickens gradually into the wall (the slicer then prints a smooth transition), and the tip of the tab on the other part is trimmed to match with the same gap. It is limited to the wall thickness minus the skin, so a value above that gives a full-depth chamfer.
+Lap_end_fillet = 0; // [0:0.1:3]
 // Walls thinner than this get a plain flat seam instead (each half of the lap would be too thin to print). 1.5 mm walls are marginal.
 Lap_min_wall = 2; // [1:0.1:4]
 
@@ -386,6 +391,7 @@ lap_skin_auto = max(1, floor(lap_beads/2 + 0.001))*Line_width;   // whole lines 
 lap_Dn = Lap_skin > 0 ? min(Lap_skin, lap_avail - 0.5) : min(lap_skin_auto, lap_avail - 0.5);   // depth (from the outer face) to which the higher part keeps its wall
 lap_Dt = lap_Dn + Lap_clearance;                             // depth at which the tab of the lower part starts
 fk_edge = lap_on ? max(3, wall_eff + 1) : 3;                 // floor keys stay clear of the wall ends
+lap_fil = lap_on ? max(0, min(Lap_end_fillet, wall_eff - lap_Dn)) : 0;   // end fillet size, limited to the wall depth under the skin
 // Gusset on the cavity side of the tab root (see Lap_gusset)
 gus_t = lap_on ? Lap_gusset : 0;
 gus_on = gus_t > 0;
@@ -497,6 +503,9 @@ if (Split_mode != "Off" && Lap_seam)
     echo(lap_on ? str("Lap seam ON: ", lap_L, " mm long", lap_L < Lap_length ? str(" (limited from ", Lap_length, " by the bin height)") : "", ", tab top at z ", lap_tt, " so it can be lowered ", lap_D, " mm into place",
                       ", wall ", wall_eff, " mm: the higher part keeps ", lap_Dn, " mm of the outer wall, the tab on the lower part is ", wall_eff - lap_Dt, " mm thick (about ", (wall_eff - lap_Dt)/Line_width, " print lines; skin ", lap_Dn/Line_width, "), glue gap ", Lap_clearance, " mm. Each lower part is up to ", lap_L, " mm longer.")
                 : str("Lap seam NOT applied: ", lap_why, "."));
+if (Split_mode != "Off" && Lap_end_fillet > 0)
+    echo(lap_on ? str("Lap end fillet ON: ", lap_fil, " mm", lap_fil < Lap_end_fillet ? str(" (limited from ", Lap_end_fillet, " by the wall depth under the skin)") : "", ". The skin of the higher part thickens over ", lap_fil, " mm into the wall at the end of the notch.")
+                : "Lap end fillet NOT applied: the lap seam is not active.");
 if (Split_mode != "Off" && Lap_gusset > 0)
     echo(gus_on ? str("Lap gusset ON: ", gus_t, " mm into the cavity, ", Lap_gusset_length, " mm long plus ", gus_t, " mm chamfers, tab root becomes about ", wall_eff - lap_Dt + gus_t, " mm thick (", (wall_eff - lap_Dt + gus_t)/Line_width, " print lines).")
                       : "Lap gusset NOT applied: the lap seam is not active.");
@@ -604,15 +613,46 @@ module lap_prism(pts, va, vb) { translate([0, vb, 0]) rotate([90, 0, 0]) linear_
 // Region the LOWER part takes from the higher part's territory: the inner half of the wall ends, above a 45 degree ramp.
 module lap_tab_region(Lb, first, last) {
     pts = [[-0.02, BASE_HEIGHT + lap_k - 0.02], [lap_L, BASE_HEIGHT + lap_k + lap_L], [lap_L, lap_tt], [-0.02, lap_tt]];
-    if (last)  lap_prism(pts, Lb/2 - wall_eff - 0.02, Lb/2 - lap_Dt);
-    if (first) lap_prism(pts, -Lb/2 + lap_Dt, -Lb/2 + wall_eff + 0.02);
+    if (lap_fil > 0) {
+        for (w = [[last, true], [first, false]]) if (w[0])
+            intersection() { lap_prism(pts, -Lb, Lb); lap_plan_extrude(Lb, w[1]) lap_tab_plan(); }
+    } else {
+        if (last)  lap_prism(pts, Lb/2 - wall_eff - 0.02, Lb/2 - lap_Dt);
+        if (first) lap_prism(pts, -Lb/2 + lap_Dt, -Lb/2 + wall_eff + 0.02);
+    }
 }
 // Region removed from the HIGHER part: the matching notch with the ramp floor, Lap_clearance larger on every face.
 module lap_notch_region(Lb, first, last) {
     c = Lap_clearance;
     pts = [[-0.02, BASE_HEIGHT - 0.02], [lap_L + c, BASE_HEIGHT + lap_L + c], [lap_L + c, lap_ztop], [-0.02, lap_ztop]];
-    if (last)  lap_prism(pts, Lb/2 - wall_eff - 0.02, Lb/2 - lap_Dn);
-    if (first) lap_prism(pts, -Lb/2 + lap_Dn, -Lb/2 + wall_eff + 0.02);
+    if (lap_fil > 0) {
+        for (w = [[last, true], [first, false]]) if (w[0])
+            intersection() {
+                lap_prism(pts, -Lb, Lb);
+                lap_plan_extrude(Lb, w[1]) intersection() { lap_notch_plan(); translate([-0.02, lap_Dn]) square([lap_L + c + 1, wall_eff + 0.02 - lap_Dn]); }
+            }
+    } else {
+        if (last)  lap_prism(pts, Lb/2 - wall_eff - 0.02, Lb/2 - lap_Dn);
+        if (first) lap_prism(pts, -Lb/2 + lap_Dn, -Lb/2 + wall_eff + 0.02);
+    }
+}
+
+// Plan shapes in (u, d): u across the seam, d = depth from the outer face of the wall. Used when the end fillet is on.
+// The notch (removed from the higher part) is the inner part of the wall, ending in a 45 degree chamfer next to the skin.
+module lap_notch_plan() {
+    Le = lap_L + Lap_clearance; f = lap_fil;
+    polygon([[-50, lap_Dn], [Le - f, lap_Dn], [Le, lap_Dn + f], [Le, wall_eff + 50], [-50, wall_eff + 50]]);
+}
+// The tab (added to the lower part) is the notch pulled in by the glue gap on every face.
+module lap_tab_plan() {
+    intersection() {
+        offset(delta = -Lap_clearance) lap_notch_plan();
+        translate([-0.02, lap_Dt - 1]) square([lap_L + 0.02 + 1, wall_eff + 0.02 - lap_Dt + 1]);
+    }
+}
+// Put 2D (u, d) children into the wall frame of the high wall (last) or the low wall (first) and extrude them tall.
+module lap_plan_extrude(Lb, last) {
+    translate([0, last ? Lb/2 : -Lb/2, -1]) linear_extrude(200) { if (last) mirror([0, 1]) children(); else children(); }
 }
 
 // Gusset in a local frame: u across the seam, w = distance into the cavity from the wall's inner face, z up.
