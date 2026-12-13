@@ -60,7 +60,7 @@ Modifications by Jeff Feige + claude-sonnet-5-5 (baseplate: 2026-09-17 to 09-19;
   - **NEW:** `Lap_local_wall` thickens the walls inward only around each seam, so the lap can have two full print lines per finger without thickening the whole bin. `Lap_local_wall_auto` sets it from the line width (2 lines per finger: 3.43 mm at 0.82 mm lines)
   - **NEW:** optional `Lap_gusset` (thickening on the cavity side of the tab root) and `Lap_end_fillet` (45 degree chamfer where the skin meets the full wall)
 - **NEW: `Joint_test_piece`**: renders just the two halves of the first seam so the fit can be checked in minutes before a long print
-- **NEW: `Output = Joint modifier`**: boxes around each part's joints, to load as an OrcaSlicer modifier (not needed in the end: see below)
+- **NEW: `Output = Joint modifier`**: boxes around each part's joints, to load as an OrcaSlicer modifier for slower joint speeds (built while chasing a loose fit; the cause turned out not to be print speed, so it is rarely needed)
 
 Print-tested (Elegoo PLA, 0.6 mm nozzle, 0.82 mm lines): the slide-down wall joints and floor keys at 0.2 mm clearance, the lap seam on a test piece and on full parts, a global 2.2 mm wall for the lap, and a 2.0 mm wall with a 3.43 mm local wall (a very strong glued seam). Only checked in OpenSCAD and the slicer so far: the joint modifier export, the gusset, the end fillet. Fit varied between filament rolls, so print the test piece first.
 
