@@ -33,6 +33,11 @@
    (about 2.0 to 2.8 mm of plastic in the slice for a 1 mm gusset, against 0.8 to 1.1 mm without). It intrudes Lap_gusset mm into the interior
    at the long wall ends only, trims the neighbouring part to match, stays below a label tab, and moves a seam that would meet a divider.
    Cost: the slicer orders the wall loops around it less efficiently (about +7 minutes on a 2.6 hour part).
+   Lap_min_finger (default 1.0 mm): the slicer prints a finger thinner than about 1.0 mm (0.6 mm nozzle) as a SEPARATE single bead that only butts
+   against the wall at its root, which is where a thin skin snaps off. A finger of at least that thickness is printed as part of the wall's
+   continuous loop. Both the skin and the tab need it, so the lap needs a wall of at least 2 x Lap_min_finger + Lap_clearance = 2.15 mm; with a
+   thick enough wall the skin and the tab now share it equally, and with a thinner wall the log warns. (Measured in Orca on a 2x10x10U part:
+   a 2.0 mm wall split 0.8 / 1.05 made a separate skin bead in 139 of 155 layers; a 2.2 mm wall made none, for skin and tab alike.)
    Lap_end_fillet (default off): a 45 degree chamfer in plan at the inner corner where the thin skin of the higher part meets the full wall at
    the end of the notch, with the tab tip on the other part trimmed to match. It replaces a sharp 90 degree step (where the slicer ends the
    inner wall loop abruptly) with a gradual thickening, and adds no material to the cavity.
@@ -231,7 +236,9 @@ Floor_key_width = 10; // [4:0.5:24]
 Lap_seam = false;
 // Length of the overlap along the wall (mm). A 45 degree ramp under the tab keeps it printable without supports, so it is limited by the wall height (the log shows the length actually used).
 Lap_length = 20; // [6:1:60]
-// Thickness of the outer skin that the higher part keeps (mm). 0 = automatic: a whole number of line widths (Line_width), leaving the free-standing tab on the other part the larger share, so it is printed as two or more full beads instead of one thin fin.
+// Thinnest finger (the outer skin of the higher part, or the tab of the lower part) that the slicer still prints as part of the wall's continuous loop. A thinner finger is printed as a SEPARATE single bead that only butts against the wall at its root, which is a weak point that can snap off. It is about two times the slicer's minimum bead width: about 1.0 mm for a 0.6 mm nozzle (measured in Orca with min_bead_width 85 %), about 0.7 for a 0.4 mm nozzle and 1.4 for a 0.8 mm nozzle (the last two are estimates). Both fingers need this, so the wall must be at least 2 x this + Lap_clearance (2.15 mm for 0.6).
+Lap_min_finger = 1.0; // [0.4:0.05:2]
+// Thickness of the outer skin that the higher part keeps (mm). 0 = automatic: if the wall is thick enough, the skin and the tab share it equally and both reach Lap_min_finger; otherwise (thin wall) a whole number of line widths (Line_width), leaving the free-standing tab on the other part the larger share.
 Lap_skin = 0; // [0:0.05:3]
 // Gap between the two halves of the lap for the glue (mm), on every face.
 Lap_clearance = 0.15; // [0.05:0.05:0.4]
@@ -387,7 +394,9 @@ lap_on = Lap_seam && lap_why == "";
 lap_ext = lap_on ? lap_L : 0;                                // how far the tab of the lower part reaches over the higher one
 lap_avail = wall_eff - Lap_clearance;                        // wall thickness shared by skin and tab
 lap_beads = lap_avail/Line_width;                            // how many print lines fit
-lap_skin_auto = max(1, floor(lap_beads/2 + 0.001))*Line_width;   // whole lines for the skin, the rest (the more fragile free tab) is larger
+lap_fingers_ok = lap_avail >= 2*Lap_min_finger - 0.001;      // both fingers can reach Lap_min_finger
+lap_skin_auto = lap_fingers_ok ? lap_avail/2                 // equal shares: skin and tab are both continuous with the wall loop
+              : max(1, floor(lap_beads/2 + 0.001))*Line_width;   // thin wall: whole lines for the skin, the rest (the more fragile free tab) is larger
 lap_Dn = Lap_skin > 0 ? min(Lap_skin, lap_avail - 0.5) : min(lap_skin_auto, lap_avail - 0.5);   // depth (from the outer face) to which the higher part keeps its wall
 lap_Dt = lap_Dn + Lap_clearance;                             // depth at which the tab of the lower part starts
 fk_edge = lap_on ? max(3, wall_eff + 1) : 3;                 // floor keys stay clear of the wall ends
@@ -503,6 +512,14 @@ if (Split_mode != "Off" && Lap_seam)
     echo(lap_on ? str("Lap seam ON: ", lap_L, " mm long", lap_L < Lap_length ? str(" (limited from ", Lap_length, " by the bin height)") : "", ", tab top at z ", lap_tt, " so it can be lowered ", lap_D, " mm into place",
                       ", wall ", wall_eff, " mm: the higher part keeps ", lap_Dn, " mm of the outer wall, the tab on the lower part is ", wall_eff - lap_Dt, " mm thick (about ", (wall_eff - lap_Dt)/Line_width, " print lines; skin ", lap_Dn/Line_width, "), glue gap ", Lap_clearance, " mm. Each lower part is up to ", lap_L, " mm longer.")
                 : str("Lap seam NOT applied: ", lap_why, "."));
+if (Split_mode != "Off" && lap_on && Lap_min_finger > 0) {
+    fs = lap_Dn; ft = wall_eff - lap_Dt;
+    if (fs < Lap_min_finger - 0.001 || ft < Lap_min_finger - 0.001)
+        echo(str("WARNING lap seam: skin ", fs, " mm and tab ", ft, " mm, but fingers thinner than Lap_min_finger (", Lap_min_finger, " mm) print as a separate loose bead and can snap off at the root. ",
+                 "Use Wall_thickness of at least ", 2*Lap_min_finger + Lap_clearance, " mm (now ", wall_eff, ")."));
+    else
+        echo(str("Lap fingers OK: skin ", fs, " mm and tab ", ft, " mm are both at least Lap_min_finger (", Lap_min_finger, " mm)."));
+}
 if (Split_mode != "Off" && Lap_end_fillet > 0)
     echo(lap_on ? str("Lap end fillet ON: ", lap_fil, " mm", lap_fil < Lap_end_fillet ? str(" (limited from ", Lap_end_fillet, " by the wall depth under the skin)") : "", ". The skin of the higher part thickens over ", lap_fil, " mm into the wall at the end of the notch.")
                 : "Lap end fillet NOT applied: the lap seam is not active.");
