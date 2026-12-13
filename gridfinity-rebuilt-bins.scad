@@ -38,6 +38,11 @@
    continuous loop. Both the skin and the tab need it, so the lap needs a wall of at least 2 x Lap_min_finger + Lap_clearance = 2.15 mm; with a
    thick enough wall the skin and the tab now share it equally, and with a thinner wall the log warns. (Measured in Orca on a 2x10x10U part:
    a 2.0 mm wall split 0.8 / 1.05 made a separate skin bead in 139 of 155 layers; a 2.2 mm wall made none, for skin and tab alike.)
+   Lap_local_wall (default off): thickens the outer walls INWARD only around each lap seam (full thickness for the whole lap plus the gusset
+   and 3 mm more, then a Lap_wall_taper long slope back to the bin's own wall), so the lap can have the 2.15 mm or more it needs for two
+   continuous fingers while the rest of the bin keeps its normal wall. The lap, tab and gusset are sized for the local thickness.
+   (Measured in Orca on a 2x10x10U part with a 2.0 mm wall: local 2.2 mm removed the separate skin bead in all 155 layers, adding 0.7 g and
+   about 6 seconds, where a global 2.2 mm wall adds 6.4 g and 10 minutes.)
    Lap_end_fillet (default off): a 45 degree chamfer in plan at the inner corner where the thin skin of the higher part meets the full wall at
    the end of the notch, with the tab tip on the other part trimmed to match. It replaces a sharp 90 degree step (where the slicer ends the
    inner wall loop abruptly) with a gradual thickening, and adds no material to the cavity.
@@ -250,6 +255,10 @@ Lap_gusset = 0; // [0:0.1:2]
 Lap_gusset_length = 8; // [2:1:20]
 // End fillet (mm, 0 = off): rounds off the square inner corner where the thin outer skin of the HIGHER part runs into the full wall at the end of the notch. Without it the skin meets the wall at a sharp 90 degree step that is a weak, easily split point. The fillet is a 45 degree chamfer in plan, so the skin thickens gradually into the wall (the slicer then prints a smooth transition), and the tip of the tab on the other part is trimmed to match with the same gap. It is limited to the wall thickness minus the skin, so a value above that gives a full-depth chamfer.
 Lap_end_fillet = 0; // [0:0.1:3]
+// Local wall thickness at the seams (mm, 0 = off). The outer walls are thickened INWARD to this total thickness only around each lap seam, so the rest of the bin keeps its Wall_thickness. Use it when the lap needs a thicker wall than you want everywhere: both fingers of the lap need about 1.0 mm (see Lap_min_finger), so a wall of at least 2 x 1.0 + Lap_clearance = 2.15 mm. The lap, the tab and the gusset are all sized for this local thickness. Ignored when it is not larger than the wall.
+Lap_local_wall = 0; // [0:0.05:4]
+// Length of the gentle slope at each end of the local thickening (mm). The thickening is full thickness over the whole lap plus a little more, then fades out over this length so there is no abrupt step on the inner face of the wall.
+Lap_wall_taper = 4; // [1:0.5:12]
 // Walls thinner than this get a plain flat seam instead (each half of the lap would be too thin to print). 1.5 mm walls are marginal.
 Lap_min_wall = 2; // [1:0.1:4]
 
@@ -352,6 +361,10 @@ module bin_full() {
         }
         wall_liner();
         thick_dividers();
+        if (lap_local) {
+            for (c = cuts_x) at_seam(0, x_edge + c, 0) lap_local_walls(bin_ly);
+            for (c = cuts_y) at_seam(1, y_edge + c, 0) lap_local_walls(bin_lx);
+        }
     }
 }
 
@@ -379,28 +392,30 @@ divs_x = cut_cylinders ? [] : div_lines(divx, infill.x);   // run along y
 // place, like the floor-key tongues) reaches forward over the higher part by lap_L with a tab whose underside is a 45 degree
 // ramp, so it prints without supports and lands on the matching ramp in the notch of the higher part.
 lap_k = Lap_clearance*sqrt(2);                               // ramp offset giving a perpendicular gap of Lap_clearance
+lap_wall = Lap_local_wall > wall_eff + 0.01 ? Lap_local_wall : wall_eff;   // wall thickness at the lap (thicker than the bin's wall when Lap_local_wall is set)
 // The tab is lowered into the notch from above. Its top at the start must stay under the stacking-lip support of the
 // neighbouring part, whose underside rises 1:1 from bin_h + (lowest lip point) at the outer face.
 lap_D = Floor_key_count > 0 ? max(Lap_drop, Floor_key_depth + 1) : Lap_drop;
 lap_lipmin = min([for (p = STACKING_LIP) p.y]);              // lowest point of the lip support (below the wall top)
 // The notch is cut up to just under the lip support at its depth, so no ledge of wall is left above it.
-lap_ztop = bin_h + lap_lipmin + max(wall_eff/2 - Lap_clearance/2, d_wall + 0.02) - 0.2;
-lap_lip_z = bin_h + lap_lipmin + max(wall_eff/2 - Lap_clearance/2, d_wall + 0.02) + Lap_clearance - Slide_margin;
+lap_ztop = bin_h + lap_lipmin + max(lap_wall/2 - Lap_clearance/2, d_wall + 0.02) - 0.2;
+lap_lip_z = bin_h + lap_lipmin + max(lap_wall/2 - Lap_clearance/2, d_wall + 0.02) + Lap_clearance - Slide_margin;
 lap_tt = min(z_liner_top, lap_lip_z - lap_D, lap_ztop - Slide_margin - lap_D);   // top of the tab
 lap_Lmax = lap_tt - BASE_HEIGHT - 6 - lap_k;                 // keep at least 6 mm of tab height at its far end
 lap_L = min(Lap_length, lap_Lmax);
-lap_why = Split_mode == "Off" ? "no split" : Wall_joints ? "Wall_joints is on (turn it off)" : wall_eff < Lap_min_wall - 0.001 ? str("wall ", wall_eff, " mm is thinner than Lap_min_wall ", Lap_min_wall) : lap_L < 4 ? "the bin is too short" : "";
+lap_why = Split_mode == "Off" ? "no split" : Wall_joints ? "Wall_joints is on (turn it off)" : lap_wall < Lap_min_wall - 0.001 ? str("wall ", lap_wall, " mm is thinner than Lap_min_wall ", Lap_min_wall) : lap_L < 4 ? "the bin is too short" : "";
 lap_on = Lap_seam && lap_why == "";
+lap_local = lap_on && lap_wall > wall_eff + 0.01;               // the wall is thickened locally around each seam
 lap_ext = lap_on ? lap_L : 0;                                // how far the tab of the lower part reaches over the higher one
-lap_avail = wall_eff - Lap_clearance;                        // wall thickness shared by skin and tab
+lap_avail = lap_wall - Lap_clearance;                        // wall thickness shared by skin and tab
 lap_beads = lap_avail/Line_width;                            // how many print lines fit
 lap_fingers_ok = lap_avail >= 2*Lap_min_finger - 0.001;      // both fingers can reach Lap_min_finger
 lap_skin_auto = lap_fingers_ok ? lap_avail/2                 // equal shares: skin and tab are both continuous with the wall loop
               : max(1, floor(lap_beads/2 + 0.001))*Line_width;   // thin wall: whole lines for the skin, the rest (the more fragile free tab) is larger
 lap_Dn = Lap_skin > 0 ? min(Lap_skin, lap_avail - 0.5) : min(lap_skin_auto, lap_avail - 0.5);   // depth (from the outer face) to which the higher part keeps its wall
 lap_Dt = lap_Dn + Lap_clearance;                             // depth at which the tab of the lower part starts
-fk_edge = lap_on ? max(3, wall_eff + 1) : 3;                 // floor keys stay clear of the wall ends
-lap_fil = lap_on ? max(0, min(Lap_end_fillet, wall_eff - lap_Dn)) : 0;   // end fillet size, limited to the wall depth under the skin
+fk_edge = lap_on ? max(3, lap_wall + 1) : 3;                 // floor keys stay clear of the wall ends
+lap_fil = lap_on ? max(0, min(Lap_end_fillet, lap_wall - lap_Dn)) : 0;   // end fillet size, limited to the wall depth under the skin
 // Gusset on the cavity side of the tab root (see Lap_gusset)
 gus_t = lap_on ? Lap_gusset : 0;
 gus_on = gus_t > 0;
@@ -510,13 +525,15 @@ if (Split_mode != "Off" && !Wall_joints)
     echo(str("Wall joints OFF: seams are flat along the walls", Floor_key_count > 0 ? str(", joined by up to ", Floor_key_count, " floor key(s) per seam. Glue the seam along the walls.") : ". No floor keys either, so glue the whole seam."));
 if (Split_mode != "Off" && Lap_seam)
     echo(lap_on ? str("Lap seam ON: ", lap_L, " mm long", lap_L < Lap_length ? str(" (limited from ", Lap_length, " by the bin height)") : "", ", tab top at z ", lap_tt, " so it can be lowered ", lap_D, " mm into place",
-                      ", wall ", wall_eff, " mm: the higher part keeps ", lap_Dn, " mm of the outer wall, the tab on the lower part is ", wall_eff - lap_Dt, " mm thick (about ", (wall_eff - lap_Dt)/Line_width, " print lines; skin ", lap_Dn/Line_width, "), glue gap ", Lap_clearance, " mm. Each lower part is up to ", lap_L, " mm longer.")
+                      ", wall ", lap_wall, " mm: the higher part keeps ", lap_Dn, " mm of the outer wall, the tab on the lower part is ", lap_wall - lap_Dt, " mm thick (about ", (lap_wall - lap_Dt)/Line_width, " print lines; skin ", lap_Dn/Line_width, "), glue gap ", Lap_clearance, " mm. Each lower part is up to ", lap_L, " mm longer.")
                 : str("Lap seam NOT applied: ", lap_why, "."));
+if (Split_mode != "Off" && lap_local)
+    echo(str("Lap local wall ON: the wall is ", lap_wall, " mm for ", 2*lap_loc_A, " mm around each seam (", wall_eff, " mm elsewhere), fading out over ", Lap_wall_taper, " mm at each end; the inner face moves in by ", lap_wall - wall_eff, " mm."));
 if (Split_mode != "Off" && lap_on && Lap_min_finger > 0) {
-    fs = lap_Dn; ft = wall_eff - lap_Dt;
+    fs = lap_Dn; ft = lap_wall - lap_Dt;
     if (fs < Lap_min_finger - 0.001 || ft < Lap_min_finger - 0.001)
         echo(str("WARNING lap seam: skin ", fs, " mm and tab ", ft, " mm, but fingers thinner than Lap_min_finger (", Lap_min_finger, " mm) print as a separate loose bead and can snap off at the root. ",
-                 "Use Wall_thickness of at least ", 2*Lap_min_finger + Lap_clearance, " mm (now ", wall_eff, ")."));
+                 "Use Lap_local_wall (or Wall_thickness) of at least ", 2*Lap_min_finger + Lap_clearance, " mm (now ", lap_wall, ")."));
     else
         echo(str("Lap fingers OK: skin ", fs, " mm and tab ", ft, " mm are both at least Lap_min_finger (", Lap_min_finger, " mm)."));
 }
@@ -524,7 +541,7 @@ if (Split_mode != "Off" && Lap_end_fillet > 0)
     echo(lap_on ? str("Lap end fillet ON: ", lap_fil, " mm", lap_fil < Lap_end_fillet ? str(" (limited from ", Lap_end_fillet, " by the wall depth under the skin)") : "", ". The skin of the higher part thickens over ", lap_fil, " mm into the wall at the end of the notch.")
                 : "Lap end fillet NOT applied: the lap seam is not active.");
 if (Split_mode != "Off" && Lap_gusset > 0)
-    echo(gus_on ? str("Lap gusset ON: ", gus_t, " mm into the cavity, ", Lap_gusset_length, " mm long plus ", gus_t, " mm chamfers, tab root becomes about ", wall_eff - lap_Dt + gus_t, " mm thick (", (wall_eff - lap_Dt + gus_t)/Line_width, " print lines).")
+    echo(gus_on ? str("Lap gusset ON: ", gus_t, " mm into the cavity, ", Lap_gusset_length, " mm long plus ", gus_t, " mm chamfers, tab root becomes about ", lap_wall - lap_Dt + gus_t, " mm thick (", (lap_wall - lap_Dt + gus_t)/Line_width, " print lines).")
                       : "Lap gusset NOT applied: the lap seam is not active.");
 if (Split_mode != "Off" && Wall_joints)
     echo(str("Seam joint: tongue ", z_jt - z_pf, " mm tall (z ", z_pf, " to ", z_jt, "), ",
@@ -634,8 +651,8 @@ module lap_tab_region(Lb, first, last) {
         for (w = [[last, true], [first, false]]) if (w[0])
             intersection() { lap_prism(pts, -Lb, Lb); lap_plan_extrude(Lb, w[1]) lap_tab_plan(); }
     } else {
-        if (last)  lap_prism(pts, Lb/2 - wall_eff - 0.02, Lb/2 - lap_Dt);
-        if (first) lap_prism(pts, -Lb/2 + lap_Dt, -Lb/2 + wall_eff + 0.02);
+        if (last)  lap_prism(pts, Lb/2 - lap_wall - 0.02, Lb/2 - lap_Dt);
+        if (first) lap_prism(pts, -Lb/2 + lap_Dt, -Lb/2 + lap_wall + 0.02);
     }
 }
 // Region removed from the HIGHER part: the matching notch with the ramp floor, Lap_clearance larger on every face.
@@ -646,11 +663,11 @@ module lap_notch_region(Lb, first, last) {
         for (w = [[last, true], [first, false]]) if (w[0])
             intersection() {
                 lap_prism(pts, -Lb, Lb);
-                lap_plan_extrude(Lb, w[1]) intersection() { lap_notch_plan(); translate([-0.02, lap_Dn]) square([lap_L + c + 1, wall_eff + 0.02 - lap_Dn]); }
+                lap_plan_extrude(Lb, w[1]) intersection() { lap_notch_plan(); translate([-0.02, lap_Dn]) square([lap_L + c + 1, lap_wall + 0.02 - lap_Dn]); }
             }
     } else {
-        if (last)  lap_prism(pts, Lb/2 - wall_eff - 0.02, Lb/2 - lap_Dn);
-        if (first) lap_prism(pts, -Lb/2 + lap_Dn, -Lb/2 + wall_eff + 0.02);
+        if (last)  lap_prism(pts, Lb/2 - lap_wall - 0.02, Lb/2 - lap_Dn);
+        if (first) lap_prism(pts, -Lb/2 + lap_Dn, -Lb/2 + lap_wall + 0.02);
     }
 }
 
@@ -658,13 +675,13 @@ module lap_notch_region(Lb, first, last) {
 // The notch (removed from the higher part) is the inner part of the wall, ending in a 45 degree chamfer next to the skin.
 module lap_notch_plan() {
     Le = lap_L + Lap_clearance; f = lap_fil;
-    polygon([[-50, lap_Dn], [Le - f, lap_Dn], [Le, lap_Dn + f], [Le, wall_eff + 50], [-50, wall_eff + 50]]);
+    polygon([[-50, lap_Dn], [Le - f, lap_Dn], [Le, lap_Dn + f], [Le, lap_wall + 50], [-50, lap_wall + 50]]);
 }
 // The tab (added to the lower part) is the notch pulled in by the glue gap on every face.
 module lap_tab_plan() {
     intersection() {
         offset(delta = -Lap_clearance) lap_notch_plan();
-        translate([-0.02, lap_Dt - 1]) square([lap_L + 0.02 + 1, wall_eff + 0.02 - lap_Dt + 1]);
+        translate([-0.02, lap_Dt - 1]) square([lap_L + 0.02 + 1, lap_wall + 0.02 - lap_Dt + 1]);
     }
 }
 // Put 2D (u, d) children into the wall frame of the high wall (last) or the low wall (first) and extrude them tall.
@@ -686,8 +703,24 @@ module lap_gusset_local(c, gz) {
 }
 // Both wall ends of one seam; gz_last = top of the gusset on the high wall (lower under a label tab).
 module lap_gusset(Lb, first, last, c, gz_last) {
-    if (last)  translate([0, Lb/2 - wall_eff, 0]) mirror([0, 1, 0]) lap_gusset_local(c, gz_last);
-    if (first) translate([0, -Lb/2 + wall_eff, 0]) lap_gusset_local(c, lap_tt);
+    if (last)  translate([0, Lb/2 - lap_wall, 0]) mirror([0, 1, 0]) lap_gusset_local(c, gz_last);
+    if (first) translate([0, -Lb/2 + lap_wall, 0]) lap_gusset_local(c, lap_tt);
+}
+
+// Local thickening of the outer walls around a lap seam (see Lap_local_wall). Plan in (u, d): u across the seam, d = depth from
+// the outer face. It is added to the unsplit bin, so both parts get their share and the lap, tab and gusset sit on it.
+lap_loc_A = lap_L + Lap_clearance + max(3, gus_reach + 1.5);   // half length of the full-thickness stretch: 3 mm of full wall beyond the notch end
+module lap_local_plan() {
+    A = lap_loc_A; T = Lap_wall_taper;
+    polygon([[-A - T, wall_eff - 0.05], [-A - T, wall_eff], [-A, lap_wall], [A, lap_wall], [A + T, wall_eff], [A + T, wall_eff - 0.05]]);
+}
+module lap_local_walls(Lb) {
+    intersection() {
+        union() {
+            for (last = [true, false]) lap_plan_extrude(Lb, last) lap_local_plan();
+        }
+        translate([-500, -500, BASE_HEIGHT]) cube([1000, 1000, z_liner_top - BASE_HEIGHT]);
+    }
 }
 
 // ----- one part of the split bin (ci = column, cj = row) -----
